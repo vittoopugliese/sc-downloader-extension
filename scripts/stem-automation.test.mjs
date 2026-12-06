@@ -22,7 +22,9 @@ test('project validation rejects inert targets, missing channels, corrupt envelo
   ]) assert.throws(() => validateAutomation([clip(2, 4, undefined, change)], tracks));
   assert.throws(() => validateAutomation([clip(), clip()], tracks), /Invalid automation clip/);
   assert.doesNotThrow(() => validateAutomation([clip(2, 4, [point(0, 0), point(4, 100)], { target: { track: 'master', param: 'fx.reverb' } })], tracks));
-  assert.equal(Object.values(AUTOMATION_PARAMETERS).filter(item => item.supported).length, 7);
+  assert.equal(Object.values(AUTOMATION_PARAMETERS).filter(item => item.supported).length, 8);
+  assert.doesNotThrow(() => validateAutomation([clip(2, 4, [point(0, 0), point(4, 12)], { target: { track: 'voice', param: 'pitch' } })], tracks));
+  assert.throws(() => validateAutomation([clip(2, 4, [point(0, 0), point(4, 12)], { target: { track: 'master', param: 'pitch' } })], tracks), /Invalid automation clip/);
 });
 
 test('new clips use physical knob values; normalizing sorts, clamps and retains endpoints without mutating', () => {

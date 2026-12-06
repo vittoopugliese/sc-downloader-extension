@@ -7,6 +7,8 @@ const EPSILON = 1e-8;
 const parameter = (label, min, max, value, supported = true, unit = '%') => Object.freeze({ label, min, max, default: value, supported, unit });
 export const AUTOMATION_PARAMETERS = Object.freeze({
   gain: parameter('Volume', 0, 2, 1, true, ''),
+  // Channel transposition in semitones, added to each clip's own pitch (channels only).
+  pitch: parameter('Pitch', -24, 24, 0, true, ' st'),
   'fx.reverb': parameter('Reverb · Mix', 0, 100, 0),
   'fx.delay': parameter('Echo · Mix', 0, 100, 0),
   'fx.flanger': parameter('Flanger · Mix', 0, 100, 0),
@@ -69,6 +71,7 @@ export function validateAutomation(clips = [], tracks, { seconds = 300, maxClips
     const spec = descriptor(clip?.target);
     if (typeof clip.id !== 'string' || !clip.id || ids.has(clip.id) || !trackIds.has(clip.track) ||
         (clip.target.track !== 'master' && (!trackIds.has(clip.target.track) || automationTracks.has(clip.target.track))) ||
+        (clip.target.track === 'master' && clip.target.param === 'pitch') ||
         !Number.isFinite(clip.at) || clip.at < 0 || !Number.isFinite(clip.duration) || clip.duration < .01 || clip.at + clip.duration > seconds + EPSILON ||
         (clip.mute !== undefined && typeof clip.mute !== 'boolean') ||
         !Array.isArray(clip.points) || clip.points.length < 2 || clip.points.length > maxPoints) throw new Error('Invalid automation clip.');

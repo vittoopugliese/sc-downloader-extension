@@ -4,6 +4,11 @@ import { automationEvents, scheduleAutomation } from './stem-automation.mjs';
 
 const LOOKAHEAD = 1.5, TICK_MS = 200, RESTART_FADE = .01, STRETCH_PAD = 1;
 const MAX_RENDER_BYTES = 128 * 1024 * 1024;
+const TONE_MODULE = new URL('./stem-tone-processor.mjs', import.meta.url);
+// Channels whose clips go through a pitch shifter: the targets of unmuted pitch automation.
+function pitchTracks(state) {
+  return new Set((state?.automation || []).filter(clip => !clip.mute && clip.target?.param === 'pitch').map(clip => clip.target.track));
+}
 const reversedBuffers = new WeakMap();
 function reversed(buffer) {
   if (!reversedBuffers.has(buffer)) {
@@ -163,7 +168,7 @@ const TONE_POOL = 16;
 function createTonePool(context, onReady) {
   const nodes = [];
   let latency = null, failed = false;
-  const loaded = context.audioWorklet?.addModule(new URL('./stem-tone-processor.mjs', import.meta.url)).then(() => true, () => false) ?? Promise.resolve(false);
+  const loaded = context.audioWorklet?.addModule(TONE_MODULE).then(() => true, () => false) ?? Promise.resolve(false);
   function spawn() {
     if (failed || nodes.length >= TONE_POOL) return;
     const node = new AudioWorkletNode(context, 'scdl-stem-tone', { outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
@@ -195,6 +200,22 @@ function createTonePool(context, onReady) {
       // Free it once the processor's tail has played out.
       item.release = () => setTimeout(() => { item.node.disconnect(); item.busy = false; }, (latency + .05) * 1000);
       return item;
+    },
+    // A ready processor kept until `free`: a channel's pitch shifter. It runs even at 0 st
+    // so its latency stays constant. Null until one is ready.
+    claim() {
+      const item = nodes.find(entry => entry.ready && !entry.busy);
+      if (!nodes.some(entry => !entry.busy && entry !== item)) loaded.then(ok => ok && spawn());
+      if (!item || latency === null) return null;
+      item.busy = true;
+      item.node.port.postMessage({ transpose: 1, always: true, reset: true });
+      return item;
+    },
+    free(item) {
+      const semitones = item.node.parameters.get('semitones');
+      semitones.cancelScheduledValues(0); semitones.setValueAtTime(0, context.currentTime);
+      item.node.port.postMessage({ transpose: 1, always: false, reset: true });
+      item.node.disconnect(); item.busy = false;
     },
     dispose() { for (const item of [...nodes]) drop(item); failed = true; },
   };
@@ -228,12 +249,15 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
       gain.connect(master);
       if (eq) { eq.apply(null, false, true); eq.output.connect(gain); }
       const fx = createChannelFx({ context, output: eq ? eq.input : gain });
-      bus = { gain, eq, fx, input: fx.input, settings: 'null' };
+      // Clips enter through `clips`, which feeds the channel input directly or through
+      // `shifter` while the channel has pitch automation. Instruments skip it.
+      const clips = context.createGain(); clips.connect(fx.input);
+      bus = { gain, eq, fx, input: fx.input, clips, shifter: null, settings: 'null' };
       tracks.set(id, bus);
     }
     return bus;
   }
-  const trackGain = id => trackBus(id).input;
+  const trackGain = id => trackBus(id).clips;
   // One transparent route per sample/channel. Meter the clip signal (including fades,
   // normalization and stretching) before channel FX, scaled by the live channel fader.
   // Separate L/R taps keep out-of-phase stereo from disappearing in a mono analyser.
@@ -283,17 +307,37 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
       if (bus.eq && settings !== bus.settings) { bus.eq.apply(track.eq || null); bus.settings = settings; }
       bus.fx.apply(track.fx);
     }
+    routePitch(state);
     const ids = new Set(state.tracks.filter(track => track.kind !== 'automation').map(track => track.id));
     for (const [id, meters] of sampleMeters) {
       for (const [assetId, meter] of meters) if (!ids.has(id) || !assets().has(assetId)) { disposeMeter(meter); meters.delete(assetId); }
       if (!meters.size) sampleMeters.delete(id);
     }
-    for (const [id, bus] of tracks) if (!ids.has(id)) { bus.fx.dispose(); bus.eq?.dispose(); bus.gain.disconnect(); tracks.delete(id); }
+    for (const [id, bus] of tracks) if (!ids.has(id)) { if (bus.shifter) tones.free(bus.shifter); bus.fx.dispose(); bus.eq?.dispose(); bus.gain.disconnect(); tracks.delete(id); }
   }
+  // Channels with pitch automation get a shifter between their clips and their input.
+  function routePitch(state) {
+    const wanted = pitchTracks(state);
+    for (const [id, bus] of tracks) {
+      const want = wanted.has(id);
+      if (want === !!bus.shifter) continue;
+      if (want) {
+        const shifter = tones.claim();
+        if (!shifter) continue;
+        bus.clips.disconnect(); bus.clips.connect(shifter.node); shifter.node.connect(bus.input); bus.shifter = shifter;
+      } else {
+        bus.clips.disconnect(); tones.free(bus.shifter); bus.clips.connect(bus.input); bus.shifter = null;
+      }
+    }
+  }
+  // Clips of a shifted channel start this much earlier to come out on time.
+  const pitchDelay = id => tracks.get(id)?.shifter ? tones.latency() || 0 : 0;
+  const pitchKey = () => [...tracks].filter(([, bus]) => bus.shifter).map(([id]) => id).sort().join('|');
   function clearAutomation(state = session?.state) {
     const at = context.currentTime;
     for (const [id, bus] of tracks) {
       bus.gain.gain.cancelScheduledValues(at); bus.fx.cancelAutomation(at);
+      bus.shifter?.node.parameters.get('semitones').cancelAndHoldAtTime(at);
       const track = state?.tracks.find(track => track.id === id);
       if (track) bus.gain.gain.setTargetAtTime(trackAudible(state, track) ? track.gain : 0, at, .005);
     }
@@ -311,7 +355,10 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
         if (target.track !== 'master' && !channel) continue;
         const bus = channel && trackBus(channel.id);
         const options = { from: window.from, to: window.to, when, rate: owner.rate };
-        if (target.param === 'gain') {
+        if (target.param === 'pitch') {
+          // The shifter hears a clip `latency` before it is heard, and so must its pitch.
+          if (bus?.shifter) scheduleAutomation(bus.shifter.node.parameters.get('semitones'), automation, target, { ...options, when: when - pitchDelay(channel.id), baseline: 0 });
+        } else if (target.param === 'gain') {
           scheduleAutomation(bus ? bus.gain.gain : master.gain, automation, target,
             { ...options, baseline: channel?.gain ?? 1, scale: channel && !trackAudible(owner.state, channel) ? 0 : 1 });
         } else if (target.param.startsWith('fx.')) {
@@ -346,7 +393,7 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
   function startLive(owner, clip, asset, when, offset, limit) {
     const latency = tones.latency(), tone = tones.take(2 ** (clipPitch(clip) / 12) / clip.speed, sampleInput(clip));
     if (!tone) return false;
-    const node = startClip(context, tone.node, clip, asset, null, when - latency, offset, { rate: owner.rate, limit });
+    const node = startClip(context, tone.node, clip, asset, null, when - latency - pitchDelay(clip.track), offset, { rate: owner.rate, limit });
     if (!node) { tone.release(); return true; }
     node.source.addEventListener('ended', tone.release);
     track(node, clip.id, true);
@@ -368,7 +415,7 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
       if (session !== owner) return;
       const stretched = stretch ? cache.lookup(clip, asset) : null;
       if (stretch && !stretched) return;
-      const node = startClip(context, sampleInput(clip), clip, asset, stretched, when, offset, { rate: owner.rate, limit });
+      const node = startClip(context, sampleInput(clip), clip, asset, stretched, when - pitchDelay(clip.track), offset, { rate: owner.rate, limit });
       if (node) track(node, clip.id);
     };
     if (!stretch || cache.has(clip, asset)) start();
@@ -409,7 +456,8 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
     if (!(length > 0) || (loop && loop.start >= length)) { session = null; return false; }
     if (loop ? from < loop.start || from >= loop.end : from >= length) from = loop ? loop.start : 0;
     mixTracks(snapshot);
-    session = { state: snapshot, from, loop, length, rate: transport.rate || 1, ctxStart: context.currentTime + (editing ? .005 : .03), horizon: 0 };
+    const shifted = pitchKey(), delay = shifted ? tones.latency() || 0 : 0;
+    session = { state: snapshot, from, loop, length, rate: transport.rate || 1, ctxStart: context.currentTime + (editing ? .005 : .03) + delay, horizon: 0, shifted };
     signature = signatureOf(snapshot, transport);
     timer = setInterval(tick, TICK_MS); tick();
     return true;
@@ -473,6 +521,9 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
     // Speed changes, and loop or end changes right at a wrap, restart from the position.
     update(state, transport) {
       if (!session) { mixTracks(state); return; }
+      // Adding or removing a channel's pitch shifter changes its latency: restart in place.
+      mixTracks(state);
+      if (pitchKey() !== session.shifted) { begin(state, now(), transport, true); return; }
       const next = signatureOf(state, transport);
       if (next === signature) { refreshMix(state); return; }
       if (!patch(state, transport)) { begin(state, now(), transport, true); return; }
@@ -487,7 +538,7 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
     trackInput: id => trackBus(id).input,
     trackGraph: id => tracks.get(id)?.eq || null,
     trackEffects: id => tracks.get(id)?.fx || null,
-    dispose() { stop(); tones.dispose(); master.disconnect(); for (const meters of sampleMeters.values()) for (const meter of meters.values()) disposeMeter(meter); sampleMeters.clear(); levels.clear(); for (const bus of tracks.values()) { bus.fx.dispose(); bus.eq?.dispose(); bus.gain.disconnect(); } tracks.clear(); },
+    dispose() { stop(); for (const bus of tracks.values()) if (bus.shifter) tones.free(bus.shifter); tones.dispose(); master.disconnect(); for (const meters of sampleMeters.values()) for (const meter of meters.values()) disposeMeter(meter); sampleMeters.clear(); levels.clear(); for (const bus of tracks.values()) { bus.fx.dispose(); bus.eq?.dispose(); bus.gain.disconnect(); } tracks.clear(); },
   };
 }
 
@@ -498,6 +549,32 @@ export function prefetchStretches(state, assets, cache, onError) {
     const asset = assets.get(clip.asset);
     if (asset && !cache.has(clip, asset)) cache.request(clip, asset).catch(onError);
   }
+}
+
+// One channel's clips through the pitch shifter with its automation, offline. The shifter
+// runs at a constant latency, so the render starts that much later and is trimmed back.
+async function renderPitchedClips(clips, assets, prepared, automation, trackId, end, sampleRate) {
+  const make = async length => {
+    const context = new OfflineAudioContext(2, length, sampleRate);
+    await context.audioWorklet.addModule(TONE_MODULE);
+    const node = new AudioWorkletNode(context, 'scdl-stem-tone', { outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { always: true } });
+    const latency = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('The pitch shifter did not load.')), 10000);
+      node.port.onmessage = ({ data }) => { clearTimeout(timer); if (data.type === 'ready') resolve(data.latency); else reject(new Error(data.message || 'The pitch shifter failed.')); };
+    });
+    return { context, node, latency };
+  };
+  // The latency is known once the processor is ready; size the render with a generous pad.
+  const pad = Math.ceil(.5 * sampleRate), { context, node, latency } = await make(Math.ceil(end * sampleRate) + pad);
+  const skip = Math.round(latency * sampleRate);
+  if (skip > pad) throw new Error('The pitch shifter latency is too long.');
+  scheduleAutomation(node.parameters.get('semitones'), automation, { track: trackId, param: 'pitch' }, { from: 0, to: end, when: 0, baseline: 0 });
+  node.connect(context.destination);
+  for (const clip of clips) startClip(context, node, clip, assets.get(clip.asset), prepared.get(clip.id), clip.at);
+  const rendered = await context.startRendering();
+  const length = Math.ceil(end * sampleRate), result = new AudioBuffer({ length, sampleRate, numberOfChannels: 2 });
+  for (let c = 0; c < 2; c++) result.copyToChannel(rendered.getChannelData(c).subarray(skip, skip + length), c);
+  return result;
 }
 
 // The export follows the realtime insert order: channel FX, EQ, fader, master FX,
@@ -525,14 +602,22 @@ export async function renderArrangement(state, assets, cache, { signal, progress
     if (needsStretch(clip)) { await cache.request(clip, asset, { keep: true }); signal?.throwIfAborted(); prepared.set(clip.id, cache.lookup(clip, asset)); }
   }
   let length = end;
+  const shifted = pitchTracks({ automation });
   for (const track of state.tracks) {
     const ownClips = clips.filter(clip => clip.track === track.id), events = fxEvents(track.id, track.fx, end);
-    if (!ownClips.length || !hasFx(track.fx, events)) continue;
-    const raw = new OfflineAudioContext(2, Math.ceil(end * sampleRate), sampleRate);
-    for (const clip of ownClips) startClip(raw, raw.destination, clip, assets.get(clip.asset), prepared.get(clip.id), clip.at);
-    const buffer = await raw.startRendering(); signal?.throwIfAborted();
-    const processed = await effects.renderSample(buffer, { ...track.fx, eq: track.eq }, signal, { maxBytes: MAX_RENDER_BYTES, automation: events });
-    rendered.set(track.id, processed); length = Math.max(length, processed.duration);
+    const withFx = hasFx(track.fx, events), pitched = shifted.has(track.id);
+    if (!ownClips.length || (!withFx && !pitched)) continue;
+    let buffer;
+    if (pitched) buffer = await renderPitchedClips(ownClips, assets, prepared, automation, track.id, end, sampleRate);
+    else {
+      const raw = new OfflineAudioContext(2, Math.ceil(end * sampleRate), sampleRate);
+      for (const clip of ownClips) startClip(raw, raw.destination, clip, assets.get(clip.asset), prepared.get(clip.id), clip.at);
+      buffer = await raw.startRendering();
+    }
+    signal?.throwIfAborted();
+    // renderSample applies the channel EQ with the FX; a pitched channel without FX gets its EQ in the mix below.
+    const processed = withFx ? await effects.renderSample(buffer, { ...track.fx, eq: track.eq }, signal, { maxBytes: MAX_RENDER_BYTES, automation: events }) : buffer;
+    rendered.set(track.id, { buffer: processed, eq: withFx }); length = Math.max(length, processed.duration);
     progress?.((clips.length + rendered.size) / (clips.length + state.tracks.length + 2));
   }
   if (Math.ceil(length * sampleRate) * 8 > MAX_RENDER_BYTES) throw new Error('The rendered arrangement is too large.');
@@ -545,7 +630,8 @@ export async function renderArrangement(state, assets, cache, { signal, progress
     const gain = offline.createGain(); gain.connect(master);
     scheduleAutomation(gain.gain, automation, { track: track.id, param: 'gain' }, { from: 0, to: length, when: 0, baseline: track.gain });
     if (rendered.has(track.id)) {
-      const source = offline.createBufferSource(); source.buffer = rendered.get(track.id); source.connect(gain); source.start();
+      const { buffer, eq } = rendered.get(track.id);
+      const source = offline.createBufferSource(); source.buffer = buffer; source.connect(eq ? gain : insert(offline, track.eq, gain)); source.start();
     } else {
       const input = insert(offline, track.eq, gain);
       for (const clip of clips.filter(clip => clip.track === track.id)) startClip(offline, input, clip, assets.get(clip.asset), prepared.get(clip.id), clip.at);

@@ -93,6 +93,7 @@ $packageItems = @(
     "scripts/stem-automation.mjs",
     "scripts/stem-automation-ui.mjs",
     "scripts/stem-module-window.mjs",
+    "scripts/stem-requests.mjs",
     "scripts/stem-rack-overview.mjs",
     "scripts/stem-row-menu.mjs",
     "scripts/ui-button.mjs",

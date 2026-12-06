@@ -21,7 +21,7 @@ main{max-width:1294px;margin:auto;padding:28px 40px 40px}
 /* Wide enough for the tools on one line: the spectrum gives way first. */
 @media(min-width:1200px){.daw-lower>.pl-inspector{flex-shrink:0}}
 .daw-deck .transport-bar,.daw-deck .pl-toolbar{display:contents}
-.daw-header-options{display:flex;gap:4px;margin-left:8px}
+.daw-header-options{display:flex;gap:4px;margin-right:8px}
 .daw-deck .pl-spacer{display:none}
 .daw-start{grid-area:start;display:flex;align-items:center;gap:8px;min-width:0}
 .daw-transport{grid-area:transport;display:flex;align-items:center;gap:4px}
@@ -65,7 +65,7 @@ main{max-width:1294px;margin:auto;padding:28px 40px 40px}
   .daw-deck{display:flex;flex-wrap:wrap}
   .daw-start{flex:1 1 100%}
   .daw-transport{order:1}.daw-deck .stem-tempo{order:2}
-  .daw-deck .daw-windows{order:4}
+  .daw-deck .daw-windows{order:4;flex-wrap:wrap;max-width:100%}
   .daw-lower{flex:1 1 100%;flex-wrap:wrap;order:5}
 }
 @media(max-width:600px){.output-monitor-slot{flex-basis:120px}}
@@ -512,3 +512,22 @@ main>#playlist{margin-top:12px;padding:0}
 .stem-plugin .piano-record{color:#ff6f7c}
 .stem-plugin .piano-record[aria-pressed=true]{background:#a02f3b;color:#fff;border-color:#ff8e99}
 @media(max-width:600px){.rack-channel{grid-template-columns:236px repeat(var(--rack-steps,16),24px)}}
+/* Requests window (scripts/stem-requests.mjs): a saved list of orders and ideas. */
+.stem-requests .stem-plugin-body{display:flex;flex-direction:column;gap:8px;min-height:0}
+.req-form{display:flex;gap:6px}
+.req-input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid #3a3a3a;border-radius:8px;background:#0f0f0f;color:#eee;font:inherit}
+.req-input:focus,.req-text:focus{outline:none;border-color:#f50}
+.req-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.req-filters{display:flex;gap:2px}
+.req-filter[aria-pressed="true"]{color:#ff7a1a;background:#2a1a10}
+.req-count{flex:1;color:#8a8a8a;font-size:12px;white-space:nowrap}
+.req-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;overflow:auto;min-height:0;flex:1}
+.req-item{display:flex;align-items:center;gap:8px;padding:4px 6px;border:1px solid #2b2b2b;border-radius:8px;background:#1b1b1b}
+.req-item:hover{border-color:#3a3a3a}
+.req-check{width:16px;height:16px;margin:0;accent-color:#f50;flex:0 0 auto;cursor:pointer}
+.req-text{flex:1;min-width:0;height:26px;padding:0 6px;border:1px solid transparent;border-radius:6px;background:transparent;color:#eee;font:inherit}
+.req-item.is-done .req-text{color:#777;text-decoration:line-through}
+.req-date{color:#6f6f6f;font-size:11px;white-space:nowrap}
+.req-remove{opacity:.55}
+.req-item:hover .req-remove,.req-remove:focus-visible{opacity:1}
+.req-empty{margin:6px 2px;color:#777;font-size:12px}

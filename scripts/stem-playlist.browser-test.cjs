@@ -69,7 +69,7 @@ const { chromium } = require('playwright');
     const tools = inspector.locator('.pl-tools > button, .pl-clip-options > .pl-key');
     // Stretch is an additional selection toggle with its own shortcut.
     assert.equal(await tools.count(), 19);
-    assert.equal(await transport.locator('.pl-window-tool').count(), 6);
+    assert.equal(await transport.locator('.pl-window-tool').count(), 7);
     assert.match(await transport.locator('.pl-window-tool').first().evaluate(e => getComputedStyle(e).backgroundImage), /linear-gradient/, 'Window buttons share the accent button');
     // All editing buttons share one compact row at this desktop width.
     const tops = await inspector.locator('.pl-clip-options > button, .pl-tools > button').evaluateAll(nodes => nodes.map(n => Math.round(n.getBoundingClientRect().top)));

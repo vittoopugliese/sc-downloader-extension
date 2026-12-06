@@ -47,6 +47,9 @@ Las carátulas, gráficos de audio, capturas promocionales e identidad de la ext
 
 Los alias `heart` y `bypass` comparten `custom:heart-bypass`: el corazón original recuperado del historial anterior a `2cc3c1a`, conservado también en `assets/icons/bypass.svg` (SVG Repo). El grupo interno conserva `fill="none"` y `stroke="currentColor"` para mantener el trazo y heredar el color de cada control. Se usa en el crédito, bypass general, EQ y FX de ambas superficies.
 
+Los SVG elegidos a mano antes de `2cc3c1a` (SVG Repo) también vuelven como vectores `custom:*`: `back`, `close`, `select-all`, `deselect-all`, `pin`/`detach` (chinche), `download` y la exportación WAV, `eq` y la ventana EQ, `expand`, `folder`, `help` y el interruptor de tooltips, `mute`, `record` y la Grabadora, `refresh`, `settings`, `storage`, `locate` y `trash`/`clear`. Se normalizaron a `currentColor` con la pintura de la raíz en un grupo interno, y con menos decimales donde no cambia el dibujo. Las ventanas sin equivalente propio usan alias `window-*` del catálogo: grilla de pasos (Channel rack), grilla de notas (Piano roll), destello (FXs), carpeta con árbol (Browser) y checklist (Pedidos).
+
+
 ## Procedencia de desarrollo
 
 Los vectores de `icon-vectors.json` provienen del inventario local de FL Studio 2025, documentado en `.fl-studio-icons/manifest.json`; la grilla original está en `.fl-studio-icons/index.html`. Los nombres neutros no cambian la procedencia. Se conservan los avisos de terceros del proyecto.

@@ -33,7 +33,7 @@ function groupColors(assets) {
   return colors;
 }
 // Semantic names from the shared icon catalog.
-const ICONS = Object.freeze({"pencil": "draw", "select": "select", "undo": "undo", "redo": "redo", "export": "export", "tapTempo": "tap-tempo", "metronome": "metronome", "separate": "layers", "browser": "browser", "addTrack": "add-track", "zoomOut": "zoom-out", "zoomIn": "zoom-in", "fit": "fit", "mute": "mute", "reverse": "reverse", "duplicate": "copy", "slice": "slice", "split": "cut", "trash": "trash", "check": "check", "keepLength": "keep-length", "resample": "resample", "moveTool": "move", "slipTool": "slip", "stretchTool": "stretch", "tempoLoop": "tempo-loop"});
+const ICONS = Object.freeze({"pencil": "draw", "select": "select", "undo": "undo", "redo": "redo", "export": "window-export", "tapTempo": "tap-tempo", "metronome": "metronome", "separate": "layers", "browser": "window-browser", "addTrack": "add-track", "zoomOut": "zoom-out", "zoomIn": "zoom-in", "fit": "fit", "mute": "mute", "reverse": "reverse", "duplicate": "copy", "slice": "slice", "split": "cut", "trash": "trash", "check": "check", "keepLength": "keep-length", "resample": "resample", "moveTool": "move", "slipTool": "slip", "stretchTool": "stretch", "tempoLoop": "tempo-loop"});
 
 // Small context menu at the pointer. Items: { label, icon, shortcut, danger, checked,
 // disabled, title, action }, '-' for a separator, { heading }, or { choices: [{ label, icon,
@@ -564,6 +564,12 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
   // Clip volume sits before the track volume: the track knob is the channel's master.
   const clipVolume = createKnob({ label: t('Volume', 'Volumen'), short: 'Vol', min: 0, max: 200, step: 1, coarse: 10, value: 100, reset: 100, hint: `${t('volume of this clip only; the track volume still applies on top', 'volumen solo de este clip; el volumen de la pista se aplica encima')} · ${resetHint}`, format: v => `${v}%`, onCommit: v => setClip('gain', v / 100) });
   const pitch = createKnob({ label: 'Pitch', min: -24, max: 24, step: 1, coarse: 12, value: 0, reset: 0, hint: `${t('transposes the clip in semitones', 'transpone el clip en semitonos')} · ${resetHint}`, format: v => `${signed(v)} st`, onCommit: v => setClip('pitch', v) });
+  // Right-click on Pitch automates the selected clip's channel in semitones, on top of each clip's own pitch.
+  pitch.dial.oncontextmenu = event => {
+    const clip = chosen()[0];
+    if (!clip) return;
+    contextMenu(event, [{ label: t('Create pitch automation clip (channel)', 'Crear clip de automatización de pitch (canal)'), icon: 'waveform', action: () => createAutomation({ track: clip.track, param: 'pitch' }) }]);
+  };
   const fine = createKnob({ label: t('Fine pitch', 'Pitch fino'), short: t('Fine', 'Fino'), min: -100, max: 100, step: 1, coarse: 10, value: 0, reset: 0, hint: `${t('fine tuning in cents (100 = 1 semitone)', 'afinación fina en cents (100 = 1 semitono)')} · ${resetHint}`, format: v => `${signed(v)} ct`, onCommit: v => setClip('cents', v) });
   const speed = createKnob({ label: t('Speed', 'Velocidad'), short: t('Speed', 'Vel'), min: .25, max: 4, step: .01, coarse: .25, value: 1, reset: 1, log: true, hint: `${t('speed of this clip only', 'velocidad solo de este clip')} · ${resetHint}`, format: v => `${v.toFixed(2)}×`, onCommit: v => setClip('speed', v) });
   const normalizeButton = iconButton('waveform', t('Normalize audio', 'Normalizar audio'), () => {
@@ -690,14 +696,14 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
   function createAutomation(target, { name, value } = {}) {
     const spec = AUTOMATION_PARAMETERS[target?.param], targetTrack = trackOf(target?.track);
     if (!spec?.supported || target.track !== 'master' && (!targetTrack || targetTrack.kind === 'automation')) return false;
-    if (target.track === 'master' && target.param === 'gain') return false;
+    if (target.track === 'master' && (target.param === 'gain' || target.param === 'pitch')) return false;
     const start = timeSelection?.start ?? 0, end = timeSelection?.end ?? Math.max(arrangementEnd(state), 240 / state.bpm);
     const existing = state.automation?.find(clip => clip.target.track === target.track && clip.target.param === target.param);
     const lane = existing && trackOf(existing.track);
     if (!lane && state.tracks.length >= LIMITS.tracks) { report(t('No room for an automation lane (16 channels maximum).', 'No hay lugar para un carril de automatización (máximo 16 canales).')); return false; }
-    const parameterName = target.param === 'gain' ? t('Volume', 'Volumen') : spec.label;
+    const parameterName = target.param === 'gain' ? t('Volume', 'Volumen') : target.param === 'pitch' ? 'Pitch' : spec.label;
     const label = name || `${targetTrack?.name || 'Master'} · ${parameterName}`;
-    const baseline = value ?? (target.param === 'gain' ? targetTrack.gain : (target.track === 'master' ? masterFx?.() : targetTrack.fx)?.[target.param.slice(3)]) ?? spec.default;
+    const baseline = value ?? (target.param === 'gain' ? targetTrack.gain : target.param === 'pitch' ? spec.default : (target.track === 'master' ? masterFx?.() : targetTrack.fx)?.[target.param.slice(3)]) ?? spec.default;
     const done = commit(() => {
       const track = lane || { id: uid(), kind: 'automation', name: label.slice(0, 160), gain: 1, mute: false, solo: false, color: '#6fc3cf' };
       if (!lane) state.tracks.push(track);
@@ -1093,6 +1099,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
       ...(track.kind === 'automation' ? [] : [
         { label: t('Channel FXs', 'FXs del canal'), icon: 'plugin', action: () => onPatternAction?.('fx', trackId) },
         { label: t('Automate volume', 'Automatizar volumen'), icon: 'waveform', action: () => createAutomation({ track: trackId, param: 'gain' }) },
+        { label: t('Automate pitch', 'Automatizar pitch'), icon: 'waveform', action: () => createAutomation({ track: trackId, param: 'pitch' }) },
         { label: t('Consolidate channel…', 'Consolidar canal…'), icon: 'export', action: safe(() => consolidateTrack(trackId)) },
       ]),
       { label: t('Delete channel…', 'Eliminar canal…'), icon: 'trash', danger: true, action: safe(() => deleteTrack(trackId)) },

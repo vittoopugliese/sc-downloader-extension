@@ -1,5 +1,5 @@
 import { createInstruments } from './stem-instruments.mjs';
-import { mountChannelRack, PLUGIN_ICONS } from './stem-channel-rack.mjs';
+import { mountChannelRack } from './stem-channel-rack.mjs';
 import { mountPianoRoll } from './stem-piano.mjs';
 import { createEqualizedOutput } from './local-audio-output.mjs';
 import { createStemLoop } from './stem-loop.mjs';
@@ -12,6 +12,7 @@ import { createButton, setButtonContent } from './ui-button.mjs';
 import { mountExtractDialog } from './stem-extract-dialog.mjs';
 import { toast, dismissToast, configureToasts } from './ui-toast.mjs';
 import { mountModuleWindow } from './stem-module-window.mjs';
+import { mountRequests } from './stem-requests.mjs';
 import { mountEffects } from './stem-effects.mjs';
 import { createChannelFx, normalizeTrackFx } from './stem-channel-fx.mjs';
 import { spectrumOf } from './stem-spectrum.mjs';
@@ -290,16 +291,18 @@ function reconcileChannels() {
 const say = (en, es) => locale === 'es' ? es : en;
 let moduleWindows = {}, eqTargetSelect = null, fxTargetSelect = null;
 const WINDOWS = [
-  { id: 'rack', icon: PLUGIN_ICONS.rack, name: say('Channel rack', 'Channel rack'), key: 'F6', keys: ['f6'], color: '#7bd88f',
+  { id: 'rack', icon: 'window-rack', name: say('Channel rack', 'Channel rack'), key: 'F6', keys: ['f6'], color: '#7bd88f',
     detail: say('the focused track cut into eight pads and its step patterns', 'la pista enfocada cortada en ocho pads y sus patrones de pasos') },
-  { id: 'piano', icon: PLUGIN_ICONS.piano, name: say('Piano roll', 'Piano roll'), key: 'F7', keys: ['f7'], color: '#c792ea',
+  { id: 'piano', icon: 'window-piano', name: say('Piano roll', 'Piano roll'), key: 'F7', keys: ['f7'], color: '#c792ea',
     detail: say('notes of the focused pattern', 'las notas del patrón enfocado') },
-  { id: 'fx', icon: 'plugin', name: 'FXs', key: 'F4', keys: ['f4'], color: '#ff9955',
+  { id: 'fx', icon: 'window-fx', name: 'FXs', key: 'F4', keys: ['f4'], color: '#ff9955',
     detail: say('all six effects on each channel and the master', 'los seis efectos en cada canal y en el master') },
-  { id: 'eq', icon: 'eq-window', name: say('Parametric EQ', 'EQ paramétrico'), key: 'F9', keys: ['f9'], color: '#4fc3f7',
+  { id: 'eq', icon: 'window-eq', name: say('Parametric EQ', 'EQ paramétrico'), key: 'F9', keys: ['f9'], color: '#4fc3f7',
     detail: say('equalizer of the selected channel, or of the master', 'ecualizador del canal seleccionado o del master') },
-  { id: 'recorder', icon: 'recorder', name: say('Recorder', 'Grabadora'), key: 'F10', keys: ['f10'], color: '#ff4d6d',
+  { id: 'recorder', icon: 'window-recorder', name: say('Recorder', 'Grabadora'), key: 'F10', keys: ['f10'], color: '#ff4d6d',
     detail: say('records the final mix to a WAV', 'graba la mezcla final en un WAV') },
+  { id: 'requests', icon: 'window-requests', name: say('Requests', 'Pedidos'), key: 'F2', keys: ['f2'], color: '#ffd166',
+    detail: say('a list to save orders and ideas; it stays in this browser', 'una lista para guardar pedidos e ideas; queda guardada en este navegador') },
 ].map(item => ({ ...item, toggle: () => moduleWindows[item.id]?.toggle() }));
 // "Extract stems" window: opened from a clip's right-click menu, and on arrival of a loop,
 // a recording or an imported file.
@@ -310,7 +313,7 @@ $('clear-cache').dataset.scdlTooltip = text('clearCacheTip'); $('clear-cache').s
 $('separate').dataset.scdlTooltip = text('details');
 // Tooltips on/off for the extension's pages (fast-tooltips.js); Player Tools has its own
 // switch on SoundCloud. Ghost, directly below the header pin.
-const tooltipsToggle = createButton({ icon: 'info', title: pt('Toggle tooltips'), variant: 'ghost', className: 'tooltips-toggle', pressed: globalThis.SCTooltips?.isEnabled() ?? true,
+const tooltipsToggle = createButton({ icon: 'tooltips', title: pt('Toggle tooltips'), variant: 'ghost', className: 'tooltips-toggle', pressed: globalThis.SCTooltips?.isEnabled() ?? true,
   onClick: () => globalThis.SCTooltips?.setEnabled(!globalThis.SCTooltips.isEnabled()) });
 const renderTooltipsToggle = () => tooltipsToggle.setAttribute('aria-pressed', String(globalThis.SCTooltips?.isEnabled() ?? true));
 document.addEventListener('scdl:tooltips-changed', renderTooltipsToggle);
@@ -356,14 +359,15 @@ document.querySelector('.workspace-header .brand').dataset.scdlTooltip = 'Stem E
   };
   const windowButton = id => find(`.pl-window-tool[data-window="${id}"]`);
   group('daw-transport', '', [$('play'), find('.pl-time'), find('.pl-field'), find('.pl-tap'), find('.pl-metronome'), find('.pl-fit-tempo')]);
-  const windows = group('daw-windows', say('Windows', 'Ventanas'), [windowButton('browser'), windowButton('recorder'), find('.pl-export'), ...['rack', 'piano', 'fx', 'eq'].map(windowButton)]);
-  windows.append(group('daw-header-options', say('Header options', 'Opciones del header'), [$('header-pin'), tooltipsToggle]));
+  // Pin and tooltips lead the row, then the window buttons.
+  const windows = group('daw-windows', say('Windows', 'Ventanas'), [windowButton('browser'), windowButton('recorder'), find('.pl-export'), ...['rack', 'piano', 'fx', 'eq', 'requests'].map(windowButton)]);
+  windows.prepend(group('daw-header-options', say('Header options', 'Opciones del header'), [$('header-pin'), tooltipsToggle]));
   find('.pl-windows')?.remove();
 }
 function setPinned(pinned) {
   header.dataset.pinned = String(pinned);
   pin.setAttribute('aria-pressed', String(pinned));
-  setButtonContent(pin, { icon: pinned ? 'detach' : 'pin' });
+  setButtonContent(pin, { icon: 'pin' });
   pin.dataset.scdlTooltip = pinned ? say('Header pinned to the top · click to let it scroll', 'Header fijo arriba · clic para que se desplace') : say('Pin the header to the top', 'Fijar el header arriba');
   pin.setAttribute('aria-label', say('Pin header', 'Fijar header'));
   try { localStorage.setItem('stems.headerPinned', pinned ? '1' : '0'); } catch {}
@@ -437,6 +441,7 @@ const channelRack = mountChannelRack({ container: $('mix-tools'), instruments, .
   importSamples: dataTransfer => playlist.importRackDrop(dataTransfer),
   openPianoRoll: () => { moduleWindows.piano?.reveal(); pianoRoll.open(); } });
 const pianoRoll = mountPianoRoll({ container: $('mix-tools'), instruments, ...pluginAudio, report: playbackError });
+const requestsList = mountRequests({ container: $('mix-tools'), t: say, locale });
 let fxTarget = 'master';
 const fxChannel = () => fxTarget !== 'master' && playlist.track(fxTarget) ? fxTarget : null;
 const channelFxState = () => normalizeTrackFx(playlist.trackFx(fxChannel()));
@@ -540,13 +545,13 @@ function syncChannelEq() {
   }
 }
 renderEqTargets();
-channelRack.setCollapsed(false); pianoRoll.setCollapsed(false);
+channelRack.setCollapsed(false); pianoRoll.setCollapsed(false); requestsList.setCollapsed(false);
 // Modules stay expanded, opened from their buttons or keys.
 {
-  const sections = { rack: $('stem-rack'), piano: $('stem-piano-roll'), fx: effectsUI.section, eq: $('scdl-parametric-eq'), recorder: $('scdl-record') };
-  const sizes = { rack: { width: 940, height: 470, offset: 0 }, piano: { width: 940, height: 470, offset: 28 }, fx: { width: 880, height: 550, offset: 42 }, eq: { width: 680, height: 380, offset: 56 }, recorder: { width: 600, height: 300, offset: 84 } };
+  const sections = { rack: $('stem-rack'), piano: $('stem-piano-roll'), fx: effectsUI.section, eq: $('scdl-parametric-eq'), recorder: $('scdl-record'), requests: requestsList.section };
+  const sizes = { rack: { width: 940, height: 470, offset: 0 }, piano: { width: 940, height: 470, offset: 28 }, fx: { width: 880, height: 550, offset: 42 }, eq: { width: 680, height: 380, offset: 56 }, recorder: { width: 600, height: 300, offset: 84 }, requests: { width: 520, height: 460, offset: 98 } };
   const visibility = { fx: value => effectsUI.setVisible(value), eq: value => equalizerUI.setVisible(value), recorder: value => recorderUI.setVisible(value) };
-  const shown = { rack: () => channelRack.open(), piano: () => pianoRoll.open() };
+  const shown = { rack: () => channelRack.open(), piano: () => pianoRoll.open(), requests: () => requestsList.open() };
   for (const item of WINDOWS) {
     const section = sections[item.id];
     section.querySelector('.tool-section-icon')?.setAttribute('name', item.icon);
@@ -843,8 +848,8 @@ function buildChannel(stem, wav, trackName = null) {
   // FL's channel options: focus this track in the channel rack or the piano roll, or save its WAV.
   const editorHint = wav ? '' : pt('Add a sample to this track to use its editors.');
   const menu = event => contextMenu(event, [
-    { label: pt('Channel rack'), icon: PLUGIN_ICONS.rack, disabled: !wav, title: editorHint, action: () => { instruments.focus(stem); moduleWindows.rack.reveal(); channelRack.open(); } },
-    { label: pt('Piano roll'), icon: PLUGIN_ICONS.piano, disabled: !wav, title: editorHint, action: () => { instruments.focus(stem); moduleWindows.piano.reveal(); pianoRoll.open(); } },
+    { label: pt('Channel rack'), icon: 'window-rack', disabled: !wav, title: editorHint, action: () => { instruments.focus(stem); moduleWindows.rack.reveal(); channelRack.open(); } },
+    { label: pt('Piano roll'), icon: 'window-piano', disabled: !wav, title: editorHint, action: () => { instruments.focus(stem); moduleWindows.piano.reveal(); pianoRoll.open(); } },
     { label: say('Channel EQ', 'EQ del canal'), icon: 'eq-window', action: () => { selectEqChannel(stem); moduleWindows.eq.reveal(); } },
     { label: say('Channel FX', 'FX del canal'), icon: 'plugin', action: () => { selectFxChannel(stem); moduleWindows.fx.reveal(); } },
     { label: pt('Download WAV'), icon: 'download', disabled: !wav, action: () => link.click() },
