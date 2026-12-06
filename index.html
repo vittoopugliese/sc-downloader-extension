@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#191919">
-  <title>Player Tools for SoundCloud: speed, loops, pads, FX and stems</title>
-  <meta name="description" content="Free Chrome extension that adds speed and Keep Tone, A–B loops, sampler pads, FX, EQ, a recorder, on-device stem separation and a private Likes Explorer to the SoundCloud player.">
+  <meta name="theme-color" content="#141414">
+  <title>SEIB: stem extractor and player tools for YouTube and SoundCloud</title>
+  <meta name="description" content="Free Chrome extension. Split songs into vocals, drums, bass and other on your device, then use speed and Keep Tone, A–B loops, pads, FX and EQ next to the YouTube and SoundCloud player. Try it on this page.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Player Tools for SoundCloud">
-  <meta property="og:description" content="Speed, loops, sampler pads, FX, EQ, a recorder and on-device stem separation, built into the SoundCloud player. Free.">
+  <meta property="og:title" content="SEIB – Stem Extractor & Player Tools">
+  <meta property="og:description" content="Split songs into stems on your device. Speed, loops, pads, FX and EQ next to the player. Try the live studio, free.">
   <meta property="og:url" content="https://sctd.vpugliese.online/">
   <meta property="og:image" content="https://sctd.vpugliese.online/assets/LooperPlayerToolkit.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -18,15 +18,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./assets/ui-knob.css">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    "name": "Player Tools for SoundCloud",
+    "name": "SEIB – Stem Extractor & Player Tools",
     "operatingSystem": "Chrome",
     "applicationCategory": "BrowserExtension",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "description": "Speed and Keep Tone, A–B loops, sampler pads, FX, EQ, a recorder, on-device stem separation and a private Likes Explorer for the SoundCloud player.",
+    "description": "On-device stem separation into vocals, drums, bass and other, plus speed and Keep Tone, A–B loops, sampler pads, FX, EQ and a recorder next to the YouTube and SoundCloud player.",
     "url": "https://sctd.vpugliese.online/",
     "downloadUrl": "https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk",
     "author": { "@type": "Person", "name": "Vittorio Pugliese", "email": "it@vpugliese.online" }
@@ -39,30 +40,35 @@
   <style>
     :root {
       color-scheme: dark;
-      /* Player Tools palette: the extension's graphite surfaces and orange accents */
-      --night: #191919;
-      --panel: #202020;
-      --panel-2: #292929;
-      --line: #3b3b3b;
-      --text: #f2f2f2;
-      --muted: #aaaaaa;
+      /* SEIB palette: the extension's graphite surfaces and orange accents */
+      --night: #141414;
+      --panel: #1d1d1d;
+      --panel-2: #262626;
+      --panel-3: #2e2e2e;
+      --line: #363636;
+      --line-soft: #2a2a2a;
+      --text: #f4f2f0;
+      --muted: #a9a6a3;
       --accent: #ff5500;
       --accent-hover: #ff7b38;
       --vocals: #ff5500;
       --drums: #ff8a4c;
       --bass: #ffb98f;
-      --other: #8c8c8c;
+      --other: #9a9a9a;
       --display: "Unbounded", "Arial Black", system-ui, sans-serif;
       --body: "Onest", system-ui, -apple-system, "Segoe UI", sans-serif;
-      --shell: min(1180px, calc(100% - 64px));
+      --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace;
+      --shell: min(1200px, calc(100% - 64px));
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; background: var(--night); }
-    body { margin: 0; background: var(--night); color: var(--text); font: 17px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+    body { margin: 0; background: var(--night); color: var(--text); font: 17px/1.6 var(--body); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
     a { color: inherit; }
-    button, input { font: inherit; color: inherit; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
     ::selection { background: var(--accent); color: var(--night); }
+    [hidden] { display: none !important; }
     [data-view="goodbye"] .site { display: none; }
     .shell { width: var(--shell); margin-inline: auto; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -72,109 +78,201 @@
     .strip .shell { margin-block: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 0; color: var(--muted); }
     .strip a { color: var(--drums); font-weight: 600; text-underline-offset: 3px; }
 
-    header.top { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 0; }
-    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font: 600 15px/1.2 var(--display); letter-spacing: -.01em; }
+    header.top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 0; }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font: 700 19px/1 var(--display); letter-spacing: -.02em; }
     .brand img { width: 36px; height: 36px; border-radius: 10px; }
-    .top nav { display: flex; align-items: center; gap: 28px; font-size: 15px; }
+    .brand small { padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; font: 500 11px/1 var(--body); letter-spacing: .02em; color: var(--muted); }
+    .top nav { display: flex; align-items: center; gap: 26px; font-size: 15px; }
     .top nav a { text-decoration: none; color: var(--muted); }
     .top nav a:hover { color: var(--text); }
     .top nav .install { color: var(--night); }
 
-    .install { display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 999px; background: var(--accent); color: var(--night); font-weight: 600; text-decoration: none; transition: background-color .15s; }
+    .install { display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 999px; background: var(--accent); color: var(--night); font-weight: 600; text-decoration: none; transition: background-color .15s, transform .15s; }
     .install:hover { background: var(--accent-hover); }
+    .install:active { transform: translateY(1px); }
     .install svg { width: 18px; height: 18px; flex: none; }
     .install.large { padding: 17px 26px; font-size: 18px; }
+    .text-link { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; text-decoration: none; }
+    .text-link:hover { color: var(--drums); }
+    .text-link svg { width: 16px; height: 16px; }
 
     /* Hero */
-    .hero { padding: 56px 0 96px; }
-    .hero h1 { margin: 0 0 48px; max-width: 13ch; font: 700 clamp(44px, 7.4vw, 104px)/.98 var(--display); letter-spacing: -.035em; }
-    .hero-grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 56px; align-items: start; }
-    .hero-copy p { margin: 0 0 32px; max-width: 34ch; font-size: 20px; line-height: 1.55; color: var(--muted); }
-    .hero-copy .note { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+    .hero { position: relative; padding: 40px 0 88px; }
+    .hero::before { content: ""; position: absolute; inset: -140px 0 auto; height: 900px; background: radial-gradient(60% 50% at 70% 35%, rgba(255, 85, 0, .16), transparent 70%), radial-gradient(40% 40% at 15% 10%, rgba(255, 138, 76, .07), transparent 70%); pointer-events: none; }
+    .hero > * { position: relative; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 22px; font-size: 14px; color: var(--muted); }
+    .eyebrow i { display: flex; gap: 3px; }
+    .eyebrow i b { width: 4px; height: 14px; border-radius: 2px; background: var(--c); animation: eq 1.2s ease-in-out infinite alternate; }
+    .eyebrow i b:nth-child(2) { animation-delay: -.4s; } .eyebrow i b:nth-child(3) { animation-delay: -.8s; } .eyebrow i b:nth-child(4) { animation-delay: -.2s; }
+    @keyframes eq { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+    .hero-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; align-items: end; margin-bottom: 48px; }
+    .hero h1 { margin: 0; font: 700 clamp(46px, 7.6vw, 112px)/.95 var(--display); letter-spacing: -.04em; }
+    .hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--vocals), var(--drums) 45%, var(--bass)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero-copy p { margin: 0 0 28px; font-size: 19px; line-height: 1.55; color: var(--muted); }
+    .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; }
+    .hero-copy .note { margin: 18px 0 0; font-size: 14px; }
     .mobile-note { display: none; }
 
-    /* Stem rack: four lanes that start stacked into one mix and split apart once */
-    .rack { --lane-h: 58px; --gap: 10px; padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
-    .rack-lanes { position: relative; display: grid; gap: var(--gap); }
-    .lane { --i: 0; display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 14px; height: var(--lane-h); transition: transform .9s cubic-bezier(.2, .8, .2, 1), opacity .3s; transition-delay: calc(var(--i) * 70ms); }
-    .lane-name { font-size: 14px; font-weight: 600; transition: opacity .4s; }
-    .lane[data-stem="vocals"] { --c: var(--vocals); --i: 0; }
-    .lane[data-stem="drums"] { --c: var(--drums); --i: 1; }
-    .lane[data-stem="bass"] { --c: var(--bass); --i: 2; }
-    .lane[data-stem="other"] { --c: var(--other); --i: 3; }
-    .lane-name::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--c); }
-    .bars { display: flex; align-items: center; gap: 2px; height: 100%; }
-    .bars i { flex: 1; min-width: 1px; border-radius: 2px; background: var(--c); }
-    .lane-buttons { display: flex; gap: 6px; transition: opacity .4s; }
-    .lane-buttons button { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px; background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .lane-buttons button[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: var(--night); }
-    .lane.silent .bars { opacity: .18; }
-    .rack[data-state="mixed"] .lane { transform: translateY(calc(var(--i) * -1 * (var(--lane-h) + var(--gap)))); }
-    .rack[data-state="mixed"] .lane .bars { mix-blend-mode: screen; }
-    .rack[data-state="mixed"] .lane-name, .rack[data-state="mixed"] .lane-buttons { opacity: 0; }
-    .rack-mix-label { position: absolute; top: 0; left: 0; height: var(--lane-h); display: flex; align-items: center; font-size: 14px; font-weight: 600; opacity: 0; transition: opacity .4s; pointer-events: none; }
-    .rack[data-state="mixed"] .rack-mix-label { opacity: 1; }
-    .rack-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-    .rack-foot p { margin: 0; }
-    .ghost { flex: none; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; cursor: pointer; font-size: 14px; }
-    .ghost:hover { border-color: var(--muted); }
+    /* Live studio */
+    .studio-intro { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 32px; margin: 0 0 16px; }
+    .studio-intro h2 { margin: 0; max-width: none; font: 600 clamp(20px, 2vw, 26px)/1.2 var(--display); letter-spacing: -.02em; }
+    .studio-intro p { margin: 0; max-width: 62ch; font-size: 15px; color: var(--muted); }
+    .studio { --progress: 0; position: relative; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(180deg, #1b1b1b, #161616); box-shadow: 0 40px 120px -40px rgba(255, 85, 0, .28), 0 1px 0 rgba(255, 255, 255, .04) inset; overflow: hidden; }
+    .studio.dropping { border-color: var(--accent); }
+    .studio-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); background: rgba(255, 255, 255, .015); }
+    .studio-brand { display: flex; align-items: center; gap: 8px; font: 700 13px/1 var(--display); letter-spacing: -.01em; }
+    .studio-brand img { width: 22px; height: 22px; border-radius: 6px; }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #555; }
+    .studio[data-playing="true"] .live-dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(255, 85, 0, .2); }
+    .play { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px 0 16px; border: 0; border-radius: 999px; background: var(--accent); color: var(--night); font-weight: 600; transition: background-color .15s, transform .1s; }
+    .play:hover { background: var(--accent-hover); }
+    .play:active { transform: scale(.97); }
+    .play svg { width: 18px; height: 18px; }
+    .play .i-pause, .play[aria-pressed="true"] .i-play { display: none; }
+    .play[aria-pressed="true"] .i-pause { display: block; }
+    .studio:not([data-ready="true"]) .play { opacity: .5; pointer-events: none; }
+    .studio-time { font: 500 14px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+    .studio-time output { color: var(--text); }
+    .tempo { display: flex; align-items: center; gap: 12px; flex: 1 1 320px; min-width: 0; }
+    .tempo label.tempo-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .tempo input[type="range"] { flex: 1; min-width: 90px; accent-color: var(--accent); }
+    .tempo-read { display: grid; gap: 2px; min-width: 76px; text-align: right; font: 500 13px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+    .tempo-read output { font-size: 15px; color: var(--text); }
+    .tempo-read span { color: var(--muted); font-size: 11px; }
+    .rate-dots { display: flex; gap: 4px; }
+    .chip { padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); transition: border-color .15s, color .15s, background-color .15s; }
+    .chip:hover:not(:disabled) { border-color: #5a5a5a; color: var(--text); }
+    .chip[aria-pressed="true"], .chip[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--accent); color: var(--text); background: rgba(255, 85, 0, .14); }
+    .chip:disabled { opacity: .4; cursor: default; }
+    .switch { display: inline-flex; align-items: center; gap: 9px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+    .switch input { appearance: none; flex: none; width: 38px; height: 22px; margin: 0; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background-color .15s; }
+    .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: transform .15s; }
+    .switch input:checked { background: var(--accent); }
+    .switch input:checked::after { transform: translateX(16px); }
+    .studio-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+
+    .wave { position: relative; height: 128px; margin: 16px 18px 0; border-radius: 12px; background: #111; cursor: crosshair; touch-action: none; user-select: none; overflow: hidden; }
+    .wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .loop-box { position: absolute; top: 0; bottom: 0; border-inline: 2px solid var(--text); background: rgba(255, 85, 0, .14); pointer-events: none; }
+    .loop-box span { position: absolute; top: 6px; padding: 1px 5px; border-radius: 4px; background: var(--text); color: var(--night); font: 700 10px/1.4 var(--mono); }
+    .loop-box .a { left: 4px; } .loop-box .b { right: 4px; }
+    .chops { position: absolute; inset: 0; pointer-events: none; }
+    .chops i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, .22); }
+    .chop-flash { position: absolute; top: 0; bottom: 0; background: rgba(255, 138, 76, .35); opacity: 0; pointer-events: none; }
+    .chop-flash.on { animation: flash .35s ease-out; }
+    @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
+    .playhead { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: #fff; pointer-events: none; }
+    .playhead::before { content: ""; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: #fff; }
+    .wave-hint { position: absolute; right: 10px; bottom: 8px; margin: 0; padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, .55); font-size: 12px; color: #cfcac5; pointer-events: none; transition: opacity .3s; }
+    .studio[data-playing="true"] .wave-hint { opacity: 0; }
+    .wave-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--muted); }
+    .studio[data-ready="true"] .wave-loading { display: none; }
+    .wave-loading::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .05), transparent); animation: shimmer 1.4s infinite; }
+    @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+    .lanes { display: grid; gap: 6px; padding: 12px 18px 16px; }
+    .st-lane { --c: var(--accent); display: grid; grid-template-columns: 84px auto 88px minmax(0, 1fr); align-items: center; gap: 12px; height: 40px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--panel-2); transition: background-color .2s; }
+    .st-lane.silent { background: #1f1f1f; }
+    .st-lane-name { display: flex; align-items: center; gap: 8px; overflow: hidden; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+    .st-lane-name::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+    .st-lane-buttons { display: flex; gap: 4px; }
+    .st-lane-buttons button { width: 28px; height: 26px; border: 1px solid var(--line); border-radius: 7px; background: transparent; font: 700 11px/1 var(--mono); color: var(--muted); }
+    .st-lane-buttons button:hover { color: var(--text); border-color: #5a5a5a; }
+    .st-lane-buttons button[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: var(--night); }
+    .st-lane-buttons [data-act="mute"][aria-pressed="true"] { background: #5a5a5a; border-color: #5a5a5a; color: var(--text); }
+    .st-vol { width: 100%; accent-color: var(--c); }
+    .st-lane canvas { width: 100%; height: 28px; }
+    .file-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 18px 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; color: var(--muted); }
+    .file-note b { color: var(--text); font-weight: 600; }
+    .studio:not([data-source="file"]) .file-note { display: none; }
+    .studio-status { margin: 0 18px 12px; font-size: 14px; color: var(--drums); }
+
+    .studio-deck { border-top: 1px solid var(--line-soft); background: #151515; }
+    .tabs { display: flex; gap: 4px; padding: 10px 14px 0; border-bottom: 1px solid var(--line-soft); overflow-x: auto; }
+    .tabs button { position: relative; padding: 10px 14px 12px; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    .tabs button:hover { color: var(--text); }
+    .tabs button[aria-selected="true"] { color: var(--text); }
+    .tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+    .tabs kbd { margin-left: 6px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; font: 500 10px/1.3 var(--mono); color: var(--muted); }
+    .deck-panel { padding: 18px; }
+    .deck-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+    .deck-row p { margin: 0; font-size: 14px; color: var(--muted); }
+    .group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pads { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
+    .st-pad { display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 1.15; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(180deg, var(--panel-3), var(--panel-2)); text-align: left; touch-action: manipulation; transition: background-color .08s, border-color .08s, transform .08s; }
+    .st-pad:hover { border-color: #555; }
+    .st-pad kbd { font: 600 18px/1 var(--display); }
+    .st-pad span { font-size: 12px; color: var(--muted); }
+    .st-pad.hit { background: var(--accent); border-color: var(--accent); color: var(--night); transform: scale(.97); }
+    .st-pad.hit span { color: var(--night); }
+    .fx-knobs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; padding: 18px 8px; border: 1px solid var(--line-soft); border-radius: 14px; background: #121212; }
+    .fx-knobs .ui-knob { --knob-size: 52px; --knob-tick-top: 5px; --knob-tick-height: 14px; --knob-tick-origin: 20px; gap: 8px; }
+    .fx-knobs .ui-knob-label { font-size: 10px; }
+    .fx-knobs .ui-knob-value { font-size: 12px; }
+    .bypass[aria-pressed="true"] { border-color: #fa5858; color: #fa5858; background: rgba(250, 88, 88, .1); }
+    .panel-host { max-width: 760px; }
+    .panel-host > section { margin-top: 0 !important; }
 
     /* Sections */
-    section { padding: 96px 0; border-top: 1px solid var(--line); }
-    h2 { margin: 0 0 18px; font: 600 clamp(30px, 3.6vw, 48px)/1.08 var(--display); letter-spacing: -.025em; max-width: 20ch; }
-    h3 { margin: 0 0 12px; font: 600 22px/1.25 var(--display); letter-spacing: -.01em; }
+    section.band { padding: 104px 0; border-top: 1px solid var(--line); }
+    h2 { margin: 0 0 18px; font: 600 clamp(30px, 3.6vw, 50px)/1.06 var(--display); letter-spacing: -.03em; max-width: 20ch; }
+    h3 { margin: 0 0 8px; font: 600 19px/1.3 var(--display); letter-spacing: -.01em; }
     .lead { margin: 0; max-width: 56ch; font-size: 19px; color: var(--muted); }
-    .tool { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; padding-top: 72px; }
-    .tool p { margin: 0; max-width: 46ch; color: var(--muted); }
-    .widget { padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+    .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; }
 
-    /* Speed widget */
-    .speed-readout { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-    .speed-value { font: 600 clamp(40px, 5vw, 60px)/1 var(--display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-    .speed-pitch { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    input[type="range"] { width: 100%; accent-color: var(--accent); }
-    .speed-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; }
-    .presets { display: flex; gap: 8px; }
-    .presets button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer; }
-    .presets button[aria-pressed="true"] { border-color: var(--accent); color: var(--drums); }
-    .switch { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
-    .switch input { appearance: none; width: 42px; height: 24px; margin: 0; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background-color .15s; }
-    .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text); transition: transform .15s; }
-    .switch input:checked { background: var(--accent); }
-    .switch input:checked::after { transform: translateX(18px); }
+    /* Player Tools: a generic browser frame with the panel docked beside a video */
+    .frame { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); overflow: hidden; box-shadow: 0 30px 80px -40px rgba(0, 0, 0, .8); }
+    .frame-bar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; border-bottom: 1px solid var(--line-soft); }
+    .frame-bar i { width: 10px; height: 10px; border-radius: 50%; background: #3a3a3a; }
+    .frame-bar span { flex: 1; margin-left: 10px; padding: 5px 12px; border-radius: 8px; background: #151515; font-size: 12px; color: #777; }
+    .frame-body { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 14px; padding: 14px; }
+    .video { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; background: radial-gradient(70% 90% at 30% 30%, #3b2418, #161616); overflow: hidden; }
+    .video::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: linear-gradient(90deg, var(--accent) 38%, #444 38%); }
+    .video svg { position: absolute; inset: 0; margin: auto; width: 54px; height: 54px; color: rgba(255, 255, 255, .85); }
+    .meta { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    .meta b { flex: 1; height: 10px; border-radius: 5px; background: #2c2c2c; }
+    .meta .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: var(--accent); color: var(--night); font: 700 11px/1 var(--display); box-shadow: 0 0 0 4px rgba(255, 85, 0, .18); }
+    .meta .pill img { width: 14px; height: 14px; border-radius: 4px; }
+    .meta .ghost-pill { width: 64px; height: 26px; border-radius: 999px; background: #2c2c2c; }
+    .mini-panel { display: grid; align-content: start; gap: 9px; padding: 11px; border: 1px solid #343434; border-radius: 11px; background: #151515; font-size: 11px; color: #ddd; }
+    .mini-panel header { display: flex; justify-content: space-between; font: 600 11px/1 var(--display); }
+    .mini-panel header span { color: var(--drums); font-family: var(--mono); }
+    .mini-wave { display: flex; align-items: center; gap: 1px; height: 34px; }
+    .mini-wave i { flex: 1; border-radius: 1px; background: var(--c, #666); }
+    .mini-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .mini-row b { aspect-ratio: 1.3; border: 1px solid #333; border-radius: 5px; background: #222; }
+    .mini-row b:nth-child(3) { background: var(--accent); border-color: var(--accent); }
+    .mini-fx { display: flex; flex-wrap: wrap; gap: 4px; }
+    .mini-fx span { padding: 3px 6px; border: 1px solid #383838; border-radius: 99px; color: #aaa; }
+    .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-top: 64px; border: 1px solid var(--line); border-radius: 18px; background: var(--line); overflow: hidden; }
+    .features li { padding: 26px 26px 28px; background: var(--night); list-style: none; }
+    .features p { margin: 0; font-size: 15px; color: var(--muted); }
+    .features .tag { display: inline-block; margin-bottom: 14px; width: 26px; height: 4px; border-radius: 2px; background: var(--c, var(--accent)); }
+    .features { padding: 0; }
 
-    /* Loop + pads widget */
-    .loop-wave { position: relative; height: 64px; margin-bottom: 20px; }
-    .loop-wave .bars i { background: #484848; }
-    .loop-wave .bars i.in { background: var(--accent); }
-    .marker { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--text); }
-    .marker span { position: absolute; top: -20px; left: -6px; font-size: 12px; font-weight: 600; }
-    .pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-    .pad { display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 1.4; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); text-align: left; cursor: pointer; transition: background-color .08s, border-color .08s; }
-    .pad kbd { font: 600 18px/1 var(--display); }
-    .pad span { font-size: 13px; color: var(--muted); }
-    .pad.hit { background: var(--accent); border-color: var(--accent); color: var(--night); }
-    .pad.hit span { color: var(--night); }
-    .pads-hint { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
-
-    /* FX widget */
-    .eq { display: block; width: 100%; height: auto; margin-bottom: 20px; }
-    .fx-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-    .fx-list li { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; }
-    .fx-list .rec { border-color: var(--accent); color: var(--drums); }
-    .fx-list .rec::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--accent); }
-
-    /* Stems */
-    .stems-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; }
-    .facts { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-    .facts li { padding: 18px 0 18px 28px; border-bottom: 1px solid var(--line); position: relative; }
-    .facts li::before { content: ""; position: absolute; left: 0; top: 27px; width: 12px; height: 4px; border-radius: 2px; background: var(--c); }
-    .facts li:nth-child(1) { --c: var(--vocals); }
-    .facts li:nth-child(2) { --c: var(--drums); }
-    .facts li:nth-child(3) { --c: var(--bass); }
-    .facts li:nth-child(4) { --c: var(--other); }
+    /* Stem Extractor mock: the playlist with one row per stem */
+    .daw { padding: 0; }
+    .daw-rows { display: grid; gap: 6px; padding: 14px; }
+    .daw-row { --c: var(--other); display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 10px; height: 44px; }
+    .daw-row > span { font-size: 12px; font-weight: 600; color: #ccc; }
+    .daw-row > span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--c); }
+    .daw-clip { position: relative; height: 100%; padding: 4px 6px; border-radius: 7px; background: color-mix(in srgb, var(--c) 18%, #181818); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); overflow: hidden; }
+    .daw-clip .bars { display: flex; align-items: center; gap: 1px; height: 100%; }
+    .daw-clip .bars i { flex: 1; min-width: 1px; border-radius: 1px; background: var(--c); opacity: .85; }
+    .daw-row[data-stem="original"] { --c: #6f6f6f; }
+    .daw-row[data-stem="vocals"] { --c: var(--vocals); }
+    .daw-row[data-stem="drums"] { --c: var(--drums); }
+    .daw-row[data-stem="bass"] { --c: var(--bass); }
+    .daw-row[data-stem="other"] { --c: var(--other); }
+    .daw-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px 14px; border-top: 1px solid var(--line-soft); }
+    .daw-foot span { padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--muted); }
+    .facts { display: grid; margin: 32px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+    .facts li { position: relative; padding: 16px 0 16px 28px; border-bottom: 1px solid var(--line); color: var(--muted); }
+    .facts li::before { content: ""; position: absolute; left: 0; top: 26px; width: 12px; height: 4px; border-radius: 2px; background: var(--c); }
+    .facts li:nth-child(1) { --c: var(--vocals); } .facts li:nth-child(2) { --c: var(--drums); } .facts li:nth-child(3) { --c: var(--bass); } .facts li:nth-child(4) { --c: var(--other); }
 
     /* Likes */
+    .widget { padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
     .likes-search { width: 100%; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--night); }
     .likes-search::placeholder { color: var(--muted); }
     .likes-list { margin: 14px 0 0; padding: 0; list-style: none; }
@@ -184,6 +282,12 @@
     .likes-list b { display: block; font-weight: 500; }
     .likes-list small { color: var(--muted); font-size: 14px; }
     .likes-list time { font-size: 13px; color: var(--muted); }
+
+    /* Privacy strip */
+    .promises { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin: 0; padding: 0; list-style: none; }
+    .promises li { padding-top: 20px; border-top: 2px solid var(--accent); }
+    .promises b { display: block; margin-bottom: 6px; font: 600 20px/1.25 var(--display); letter-spacing: -.01em; }
+    .promises span { color: var(--muted); }
 
     /* FAQ */
     .faq-grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 56px; }
@@ -206,151 +310,246 @@
     footer .shell { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
     footer nav { display: flex; gap: 22px; }
 
+    @media (max-width: 1020px) {
+      .top nav a.nav-extra { display: none; }
+      .fx-knobs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .pads { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .st-pad { aspect-ratio: 1.6; }
+    }
     @media (max-width: 900px) {
       :root { --shell: calc(100% - 32px); }
       .top nav a:not(.install) { display: none; }
-      .hero { padding: 32px 0 72px; }
-      .hero h1 { margin-bottom: 28px; }
-      .hero-grid, .tool, .stems-grid, .faq-grid, .start-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-      .tool { padding-top: 56px; }
-      section { padding: 72px 0; }
-      .steps { grid-template-columns: minmax(0, 1fr); }
-      .rack { --lane-h: 46px; padding: 14px; }
-      .lane { grid-template-columns: 70px minmax(0, 1fr) auto; gap: 10px; }
-      .lane-buttons button { width: 26px; height: 26px; }
+      .hero { padding: 24px 0 72px; }
+      .hero-head, .split, .faq-grid, .start-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+      .hero-head { margin-bottom: 36px; }
+      section.band { padding: 76px 0; }
+      .steps, .promises { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+      .features { grid-template-columns: minmax(0, 1fr); }
+      .frame-body { grid-template-columns: minmax(0, 1fr); }
+      .studio-actions { margin-left: 0; }
+      .st-lane { grid-template-columns: 70px auto minmax(0, 1fr); }
+      .st-vol { display: none; }
     }
     @media (max-width: 900px) and (pointer: coarse) {
       .mobile-note { display: block; }
     }
-    @media (max-width: 520px) {
+    @media (max-width: 560px) {
       .top .install span { display: none; }
-      .lane-name { font-size: 12px; }
-      .lane-name::before { display: none; }
-      .pad { aspect-ratio: 1; padding: 9px; }
-      .pad span { font-size: 11px; }
-      .rack-foot { flex-direction: column; align-items: flex-start; }
+      .studio { border-radius: 16px; }
+      .studio-bar { padding: 12px; }
+      .tempo { flex-wrap: wrap; flex-basis: 100%; }
+      .tempo input[type="range"] { flex-basis: 120px; }
+      .rate-dots { display: none; }
+      .wave { margin: 12px 12px 0; height: 104px; }
+      .lanes { padding: 10px 12px 12px; }
+      .st-lane { grid-template-columns: 58px auto minmax(0, 1fr); gap: 8px; padding: 0 8px; }
+      .st-lane-name { font-size: 11px; }
+      .st-lane-name::before { display: none; }
+      .deck-panel { padding: 14px 12px; }
+      .pads { gap: 8px; }
+      .st-pad { aspect-ratio: 1.1; padding: 9px; }
+      .st-pad kbd { font-size: 15px; }
+      .fx-knobs .ui-knob { --knob-size: 44px; --knob-tick-height: 12px; --knob-tick-origin: 17px; }
+      .tabs kbd { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
-      *, *::before, *::after { transition: none !important; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
     }
   </style>
+  <script defer src="./scripts/icons.js"></script>
+  <script defer src="./scripts/player-tools-i18n.js"></script>
+  <script defer src="./scripts/spectral-waveform.js"></script>
+  <script defer src="./scripts/parametric-eq.js"></script>
+  <script defer src="./scripts/audio-effects-core.js"></script>
+  <script defer src="./scripts/player-tools-collapsible.js"></script>
+  <script defer src="./scripts/parametric-eq-ui.js"></script>
+  <script defer src="./scripts/record-core.js"></script>
+  <script defer src="./scripts/record-ui.js"></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-chrome" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3.6"/><path d="M12 8.4h8.6M8.9 13.8 4.6 6.3M15.1 13.8l-4.3 7.6"/></g></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4h4.2v16H6zM13.8 4H18v16h-4.2z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M6 13l6 6 6-6"/></symbol>
   </svg>
   <div class="site">
     <div class="strip">
-      <p class="shell"><span data-l10n="strip_copy">Coming from SoundCloud Track Downloader? It was removed from the Chrome Web Store.</span> <a href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=strip&amp;utm_campaign=player-tools" data-l10n="strip_link">Get Player Tools, our new extension</a></p>
+      <p class="shell"><span data-l10n="strip_copy">Coming from SoundCloud Track Downloader? It was removed from the Chrome Web Store.</span> <a href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=strip&amp;utm_campaign=seib" data-l10n="strip_link">Get SEIB, our new extension</a></p>
     </div>
     <header class="top shell">
-      <a class="brand" href="/"><img src="./assets/icon128.png" alt="" width="36" height="36">Player Tools</a>
+      <a class="brand" href="/"><img src="./assets/icon128.png" alt="" width="36" height="36">SEIB <small data-l10n="brand_tag">Stem Extractor</small></a>
       <nav aria-label="Main">
-        <a href="#tools" data-l10n="nav_tools">Tools</a>
+        <a href="#studio" data-l10n="nav_studio">Try it</a>
+        <a href="#player" data-l10n="nav_player">Player Tools</a>
         <a href="#stems" data-l10n="nav_stems">Stems</a>
-        <a href="#likes" data-l10n="nav_likes">Likes</a>
-        <a href="#faq" data-l10n="nav_faq">FAQ</a>
-        <a class="install" href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=nav&amp;utm_campaign=player-tools"><svg aria-hidden="true"><use href="#i-chrome"/></svg><span data-l10n="nav_install">Add to Chrome</span></a>
+        <a class="nav-extra" href="#likes" data-l10n="nav_likes">Likes</a>
+        <a class="nav-extra" href="#faq" data-l10n="nav_faq">FAQ</a>
+        <a class="install" href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=nav&amp;utm_campaign=seib"><svg aria-hidden="true"><use href="#i-chrome"/></svg><span data-l10n="nav_install">Add to Chrome</span></a>
       </nav>
     </header>
 
     <main>
       <div class="hero shell">
-        <h1 data-l10n="hero_title">Take any track apart.</h1>
-        <div class="hero-grid">
-          <div class="hero-copy">
-            <p data-l10n="hero_copy">Speed, loops, sampler pads, FX, EQ, a recorder and on-device stem separation, built into the SoundCloud player. Free.</p>
-            <a class="install large" href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=hero&amp;utm_campaign=player-tools"><svg aria-hidden="true"><use href="#i-chrome"/></svg><span data-l10n="hero_cta">Add to Chrome for free</span></a>
-            <p class="note" data-l10n="hero_note">Works in desktop Chrome. No account needed.</p>
-            <p class="note mobile-note" data-l10n="mobile_note">Open this page on a computer to add Player Tools to Chrome.</p>
+        <div class="hero-head">
+          <div>
+            <p class="eyebrow"><i aria-hidden="true"><b style="--c:var(--vocals)"></b><b style="--c:var(--drums)"></b><b style="--c:var(--bass)"></b><b style="--c:var(--other)"></b></i><span data-l10n="hero_eyebrow">Stem extractor and player tools for YouTube and SoundCloud</span></p>
+            <h1><span data-l10n="hero_title_1">Take any song</span> <em data-l10n="hero_title_2">apart.</em></h1>
           </div>
-          <figure class="rack" data-state="mixed" style="margin:0">
-            <div class="rack-lanes">
-              <span class="rack-mix-label" data-l10n="lane_mix" aria-hidden="true">Original</span>
-              <div class="lane" data-stem="vocals"><span class="lane-name" data-l10n="lane_vocals">Vocals</span><div class="bars" aria-hidden="true"></div><div class="lane-buttons"><button type="button" data-act="mute" aria-pressed="false">M</button><button type="button" data-act="solo" aria-pressed="false">S</button></div></div>
-              <div class="lane" data-stem="drums"><span class="lane-name" data-l10n="lane_drums">Drums</span><div class="bars" aria-hidden="true"></div><div class="lane-buttons"><button type="button" data-act="mute" aria-pressed="false">M</button><button type="button" data-act="solo" aria-pressed="false">S</button></div></div>
-              <div class="lane" data-stem="bass"><span class="lane-name" data-l10n="lane_bass">Bass</span><div class="bars" aria-hidden="true"></div><div class="lane-buttons"><button type="button" data-act="mute" aria-pressed="false">M</button><button type="button" data-act="solo" aria-pressed="false">S</button></div></div>
-              <div class="lane" data-stem="other"><span class="lane-name" data-l10n="lane_other">Other</span><div class="bars" aria-hidden="true"></div><div class="lane-buttons"><button type="button" data-act="mute" aria-pressed="false">M</button><button type="button" data-act="solo" aria-pressed="false">S</button></div></div>
+          <div class="hero-copy">
+            <p data-l10n="hero_copy">Split songs into vocals, drums, bass and other on your device. Then slow them down, loop a bar, chop it into pads and add FX, right next to the player.</p>
+            <div class="hero-actions">
+              <a class="install large" href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=hero&amp;utm_campaign=seib"><svg aria-hidden="true"><use href="#i-chrome"/></svg><span data-l10n="hero_cta">Add to Chrome, free</span></a>
+              <a class="text-link" href="#studio"><span data-l10n="hero_try">Or try it right here</span><svg aria-hidden="true"><use href="#i-down"/></svg></a>
             </div>
-            <figcaption class="rack-foot"><p data-l10n="hero_caption">The Stem Extractor splits up to 2 minutes into four parts, right in your browser.</p><button class="ghost" type="button" id="rack-toggle" data-l10n="mix_back">Mix back</button></figcaption>
-          </figure>
+            <p class="note" style="color:var(--muted)" data-l10n="hero_note">Desktop Chrome, Edge and Brave. No account.</p>
+            <p class="note mobile-note" style="color:var(--muted)" data-l10n="mobile_note">The studio below works on your phone. Open this page on a computer to add SEIB to Chrome.</p>
+          </div>
         </div>
+
+        <div class="studio-intro">
+          <h2 data-l10n="studio_title">Press play. This is SEIB.</h2>
+          <p data-l10n="studio_copy">This studio runs the extension's own audio engine in your browser. The song is generated on the spot, already split into the four stems SEIB makes.</p>
+        </div>
+        <section class="studio" id="studio" aria-label="SEIB studio" data-playing="false" data-source="demo">
+          <div class="studio-bar">
+            <span class="studio-brand"><img src="./assets/icon128.png" alt="" width="22" height="22"><span class="live-dot" aria-hidden="true"></span>SEIB</span>
+            <button class="play" id="st-play" type="button" aria-pressed="false"><svg class="i-play" aria-hidden="true"><use href="#i-play"/></svg><svg class="i-pause" aria-hidden="true"><use href="#i-pause"/></svg><span data-l10n="studio_play">Play</span></button>
+            <span class="studio-time"><output id="st-time">0:00.0</output> / <span id="st-duration">0:00.0</span></span>
+            <div class="tempo">
+              <label class="tempo-label" for="st-rate" data-l10n="studio_speed">Speed</label>
+              <input id="st-rate" type="range" min="0.1" max="3" step="0.0125" value="1">
+              <span class="tempo-read"><output id="st-rate-value" for="st-rate">1.000×</output><span><span id="st-pitch">±0 st</span> <span id="st-bpm"></span></span></span>
+              <span class="rate-dots" role="group" aria-label="Speed presets"><button class="chip" type="button" data-rate="0.75">0.75×</button><button class="chip" type="button" data-rate="1">1×</button><button class="chip" type="button" data-rate="1.25">1.25×</button></span>
+              <label class="switch"><input type="checkbox" id="st-keep-tone"><span data-l10n="keep_tone">Keep Tone</span></label>
+            </div>
+            <div class="studio-actions">
+              <button class="chip" id="st-loop-clear" type="button" disabled data-l10n="studio_loop_clear">Clear loop</button>
+              <button class="chip" id="st-file" type="button" data-l10n="studio_file">Open your audio</button>
+              <input id="st-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aac,.aif,.aiff" hidden>
+            </div>
+          </div>
+          <div class="wave" id="st-wave" tabindex="0" role="group" aria-label="Waveform">
+            <canvas aria-hidden="true"></canvas>
+            <div class="chops" id="st-chops" aria-hidden="true"></div>
+            <div class="chop-flash" id="st-chop-flash" aria-hidden="true"></div>
+            <div class="loop-box" id="st-loop" hidden><span class="a">A</span><span class="b">B</span></div>
+            <div class="playhead" id="st-playhead"></div>
+            <p class="wave-hint" data-l10n="studio_hint">Drag to loop · Click to jump</p>
+            <p class="wave-loading" data-l10n="studio_loading">Generating the demo song…</p>
+          </div>
+          <div class="lanes" id="st-lanes" aria-label="Stems"></div>
+          <p class="file-note"><span><b id="st-file-name"></b> · <span data-l10n="studio_file_note">Your file stays on this page. In SEIB, Extract stems splits it into vocals, drums, bass and other.</span></span><button class="chip" id="st-demo" type="button" data-l10n="studio_demo">Back to the demo song</button></p>
+          <p class="studio-status" id="st-status" role="status" hidden></p>
+          <div class="studio-deck">
+            <div class="tabs" role="tablist" aria-label="Tools">
+              <button type="button" role="tab" id="tab-pads" aria-controls="st-pads" aria-selected="true"><span data-l10n="tab_pads">Pads</span><kbd>Z–L</kbd></button>
+              <button type="button" role="tab" id="tab-fx" aria-controls="st-fx" aria-selected="false" tabindex="-1"><span data-l10n="tab_fx">FX</span></button>
+              <button type="button" role="tab" id="tab-eq" aria-controls="st-eq-panel" aria-selected="false" tabindex="-1"><span data-l10n="tab_eq">EQ</span></button>
+              <button type="button" role="tab" id="tab-rec" aria-controls="st-rec-panel" aria-selected="false" tabindex="-1"><span data-l10n="tab_rec">Recorder</span></button>
+            </div>
+            <div class="deck-panel" id="st-pads" role="tabpanel" aria-labelledby="tab-pads">
+              <div class="deck-row">
+                <div class="group" role="group" aria-label="Pad bank"><button class="chip" type="button" data-bank="chops" aria-pressed="true" data-l10n="studio_bank_chops">Loop chops</button><button class="chip" type="button" data-bank="kit" aria-pressed="false" data-l10n="studio_bank_kit">Drum kit</button></div>
+                <p data-l10n="studio_pads_hint">Tap a pad or press Z X C V B N M L. Chops follow your loop and the stems you hear.</p>
+              </div>
+              <div class="pads">
+                <button class="st-pad" type="button"><kbd>Z</kbd><span></span></button>
+                <button class="st-pad" type="button"><kbd>X</kbd><span></span></button>
+                <button class="st-pad" type="button"><kbd>C</kbd><span></span></button>
+                <button class="st-pad" type="button"><kbd>V</kbd><span></span></button>
+                <button class="st-pad" type="button"><kbd>B</kbd><span></span></button>
+                <button class="st-pad" type="button"><kbd>N</kbd><span></span></button>
+                <button class="st-pad" type="button"><kbd>M</kbd><span></span></button>
+                <button class="st-pad" type="button"><kbd>L</kbd><span></span></button>
+              </div>
+            </div>
+            <div class="deck-panel" id="st-fx" role="tabpanel" aria-labelledby="tab-fx" hidden>
+              <div class="deck-row">
+                <div class="group" role="group" aria-label="FX presets"><button class="chip" type="button" data-preset="subtle" data-l10n="preset_subtle">Subtle</button><button class="chip" type="button" data-preset="studio" data-l10n="preset_studio">Studio</button><button class="chip" type="button" data-preset="wide" data-l10n="preset_wide">Wide</button><button class="chip" type="button" data-preset="dub" data-l10n="preset_dub">Dub</button><button class="chip" type="button" data-preset="reset" data-l10n="preset_reset">Reset</button></div>
+                <button class="chip bypass" id="st-bypass" type="button" aria-pressed="false" data-l10n="studio_bypass">Bypass</button>
+              </div>
+              <div class="fx-knobs" id="st-fx-knobs"></div>
+              <p style="margin:12px 0 0;font-size:14px;color:var(--muted)" data-l10n="studio_fx_hint">Drag a knob up or down. Double-click resets it.</p>
+            </div>
+            <div class="deck-panel" id="st-eq-panel" role="tabpanel" aria-labelledby="tab-eq" hidden>
+              <p style="margin:0 0 12px;font-size:14px;color:var(--muted)" data-l10n="studio_eq_hint">The EQ panel from the extension. Double-click the spectrum to add a band, drag it, scroll to change its width.</p>
+              <div class="panel-host" id="st-eq"></div>
+            </div>
+            <div class="deck-panel" id="st-rec-panel" role="tabpanel" aria-labelledby="tab-rec" hidden>
+              <p style="margin:0 0 12px;font-size:14px;color:var(--muted)" data-l10n="studio_rec_hint">Records what you hear, after FX and EQ, and saves it as a WAV file.</p>
+              <div class="panel-host" id="st-rec"></div>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <section id="tools" aria-labelledby="tools-title">
+      <section class="band" id="player" aria-labelledby="player-title">
         <div class="shell">
-          <h2 id="tools-title" data-l10n="tools_title">Built into the player you already use</h2>
-          <p class="lead" data-l10n="tools_intro">Open the speedometer next to SoundCloud's play controls. Every tool works on the track that's playing.</p>
-
-          <div class="tool">
-            <div><h3 data-l10n="speed_title">Speed and Keep Tone</h3><p data-l10n="speed_copy">Anywhere from 0.1× to 4×. Turn on Keep Tone to change tempo without changing pitch, or leave it off for instant nightcore and slowed edits.</p></div>
-            <div class="widget">
-              <div class="speed-readout"><output class="speed-value" id="speed-value" for="speed">1.00×</output><span class="speed-pitch" id="speed-pitch">±0 st</span></div>
-              <label class="visually-hidden" for="speed" data-l10n="speed_label">Speed</label>
-              <input id="speed" type="range" min="0.1" max="4" step="0.05" value="1">
-              <div class="speed-row">
-                <div class="presets" role="group" aria-label="Presets"><button type="button" data-speed="0.75" aria-pressed="false">0.75×</button><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="1.25" aria-pressed="false">1.25×</button><button type="button" data-speed="1.5" aria-pressed="false">1.5×</button></div>
-                <label class="switch"><input type="checkbox" id="keep-tone"><span data-l10n="keep_tone">Keep Tone</span></label>
+          <div class="split">
+            <div>
+              <h2 id="player-title" data-l10n="player_title">Right next to the YouTube and SoundCloud player</h2>
+              <p class="lead" data-l10n="player_copy">Click the SEIB button beside the like button on YouTube, or the speedometer by SoundCloud's play controls. The panel works on whatever is playing, with the same tools as the studio above.</p>
+            </div>
+            <div class="frame" aria-hidden="true">
+              <div class="frame-bar"><i></i><i></i><i></i><span>watch?v=…</span></div>
+              <div class="frame-body">
+                <div>
+                  <div class="video"><svg><use href="#i-play"/></svg></div>
+                  <div class="meta"><b></b><span class="ghost-pill"></span><span class="pill"><img src="./assets/icon128.png" alt="">SEIB</span><span class="ghost-pill"></span></div>
+                </div>
+                <div class="mini-panel">
+                  <header>SEIB <span>1.250×</span></header>
+                  <div class="mini-wave" id="mini-wave"></div>
+                  <div class="mini-row"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+                  <div class="mini-fx"><span>Reverb</span><span>Delay</span><span>EQ</span><span>Stems</span></div>
+                </div>
               </div>
             </div>
           </div>
-
-          <div class="tool">
-            <div><h3 data-l10n="loop_title">A–B loops and sampler pads</h3><p data-l10n="loop_copy">Mark A and B on the waveform, slice the loop into 8 pads and play it from your keyboard. Piano mode spreads the loop across the keys with ADSR, gain and pitch.</p></div>
-            <div class="widget">
-              <div class="loop-wave" aria-hidden="true"><div class="bars" id="loop-bars"></div><span class="marker" style="left:38%"><span>A</span></span><span class="marker" style="left:62%"><span>B</span></span></div>
-              <div class="pads" id="pads">
-                <button class="pad" type="button" data-key="z" data-sample="kick1"><kbd>Z</kbd><span data-l10n="pad_kick">Kick</span></button>
-                <button class="pad" type="button" data-key="x" data-sample="clap1"><kbd>X</kbd><span data-l10n="pad_clap">Clap</span></button>
-                <button class="pad" type="button" data-key="c" data-sample="hat1"><kbd>C</kbd><span data-l10n="pad_hat">Hat</span></button>
-                <button class="pad" type="button" data-key="v" data-sample="kick2"><kbd>V</kbd><span data-l10n="pad_kick">Kick</span></button>
-                <button class="pad" type="button" data-key="b" data-sample="snare1"><kbd>B</kbd><span data-l10n="pad_snare">Snare</span></button>
-                <button class="pad" type="button" data-key="n" data-sample="tom1"><kbd>N</kbd><span data-l10n="pad_tom">Tom</span></button>
-                <button class="pad" type="button" data-key="m" data-sample="clap2"><kbd>M</kbd><span data-l10n="pad_clap">Clap</span></button>
-                <button class="pad" type="button" data-key="l" data-sample="hat2"><kbd>L</kbd><span data-l10n="pad_hat">Hat</span></button>
-              </div>
-              <p class="pads-hint" data-l10n="pads_hint">Try it: tap a pad or press Z X C V B N M L.</p>
-            </div>
-          </div>
-
-          <div class="tool">
-            <div><h3 data-l10n="fx_title">FX, EQ and a recorder</h3><p data-l10n="fx_copy">Reverb, delay, flanger, phaser, bitcrusher and saturation, plus a parametric EQ. Record what you hear, after FX and EQ, as a WAV file. One click compares with the original.</p></div>
-            <div class="widget">
-              <svg class="eq" viewBox="0 0 600 170" aria-hidden="true">
-                <g stroke="#3b3b3b" stroke-width="1"><path d="M0 85H600"/><path d="M120 10V160M240 10V160M360 10V160M480 10V160"/></g>
-                <path d="M0 112 C60 112 80 60 130 60 S200 98 250 96 S320 128 360 128 S430 70 470 52 S560 70 600 74" fill="none" stroke="#ff5500" stroke-width="3"/>
-                <path d="M0 112 C60 112 80 60 130 60 S200 98 250 96 S320 128 360 128 S430 70 470 52 S560 70 600 74 V170 H0Z" fill="#ff5500" opacity=".14"/>
-                <g fill="#191919" stroke="#f2f2f2" stroke-width="2.5"><circle cx="130" cy="60" r="7"/><circle cx="250" cy="96" r="7"/><circle cx="360" cy="128" r="7"/><circle cx="470" cy="52" r="7"/></g>
-              </svg>
-              <ul class="fx-list">
-                <li data-l10n="fx_reverb">Reverb</li><li data-l10n="fx_delay">Delay</li><li data-l10n="fx_flanger">Flanger</li><li data-l10n="fx_phaser">Phaser</li><li data-l10n="fx_crusher">Bitcrusher</li><li data-l10n="fx_saturation">Saturation</li><li class="rec" data-l10n="fx_record">Record</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="stems" aria-labelledby="stems-title">
-        <div class="shell stems-grid">
-          <div>
-            <h2 id="stems-title" data-l10n="stems_title">Stem Extractor, on your device</h2>
-            <p class="lead" data-l10n="stems_copy">Split up to 2 minutes into vocals, drums, bass and other. Send a loop straight from the player or import any audio file. Nothing is uploaded.</p>
-          </div>
-          <ul class="facts">
-            <li data-l10n="stems_fact_mix">Mute, solo and set the volume of each stem.</li>
-            <li data-l10n="stems_fact_pads">Put 8 cut points on the drum stem and play them as pads.</li>
-            <li data-l10n="stems_fact_model">The first split downloads a 166 MB model. Chrome caches it after that.</li>
-            <li data-l10n="stems_fact_saved">Separations stay saved in this browser.</li>
+          <ul class="features">
+            <li style="--c:var(--vocals)"><span class="tag"></span><h3 data-l10n="f_speed_t">Speed and Keep Tone</h3><p data-l10n="f_speed_c">From 0.1× to 4×. Keep Tone changes the tempo without changing the pitch.</p></li>
+            <li style="--c:var(--drums)"><span class="tag"></span><h3 data-l10n="f_loop_t">A–B loops</h3><p data-l10n="f_loop_c">Loop one bar on a waveform colored by frequency: bass, mids and highs.</p></li>
+            <li style="--c:var(--bass)"><span class="tag"></span><h3 data-l10n="f_pads_t">Pads and piano</h3><p data-l10n="f_pads_c">Slice the loop into 8 pads, or spread it across the keyboard with ADSR, gain and pitch.</p></li>
+            <li style="--c:var(--bass)"><span class="tag"></span><h3 data-l10n="f_fx_t">Six FX</h3><p data-l10n="f_fx_c">Reverb, delay, flanger, phaser, bitcrusher and saturation, with presets.</p></li>
+            <li style="--c:var(--drums)"><span class="tag"></span><h3 data-l10n="f_eq_t">Parametric EQ</h3><p data-l10n="f_eq_c">Up to 8 bands over a live spectrum. Bypass compares with the original in one click.</p></li>
+            <li style="--c:var(--vocals)"><span class="tag"></span><h3 data-l10n="f_stems_t">Stems from the loop</h3><p data-l10n="f_stems_c">Send the loop you're hearing to the Stem Extractor and split it into four parts.</p></li>
           </ul>
         </div>
       </section>
 
-      <section id="likes" aria-labelledby="likes-title">
-        <div class="shell tool" style="padding-top:0">
+      <section class="band" id="stems" aria-labelledby="stems-title">
+        <div class="shell split">
+          <div>
+            <h2 id="stems-title" data-l10n="stems_title">A stem extractor that runs on your computer</h2>
+            <p class="lead" data-l10n="stems_copy">Split up to 2 minutes into vocals, drums, bass and other with an open-source model running in Chrome. Then build on it with a playlist, a channel rack, a piano roll, per-channel FX and automation.</p>
+            <ul class="facts">
+              <li data-l10n="stems_fact_local">Nothing is uploaded. The first split downloads a 166 MB model once, and Chrome keeps it.</li>
+              <li data-l10n="stems_fact_mix">Mute, solo and mix each stem, then arrange them in the playlist.</li>
+              <li data-l10n="stems_fact_pads">Chop any stem into pads and play it from your keyboard.</li>
+              <li data-l10n="stems_fact_saved">Separations and projects stay saved in this browser.</li>
+            </ul>
+          </div>
+          <div class="frame daw" aria-hidden="true">
+            <div class="frame-bar"><i></i><i></i><i></i><span>SEIB · Stem Extractor</span></div>
+            <div class="daw-rows">
+              <div class="daw-row" data-stem="original"><span data-l10n="lane_original">Original</span><div class="daw-clip"><div class="bars"></div></div></div>
+              <div class="daw-row" data-stem="vocals"><span data-l10n="lane_vocals">Vocals</span><div class="daw-clip"><div class="bars"></div></div></div>
+              <div class="daw-row" data-stem="drums"><span data-l10n="lane_drums">Drums</span><div class="daw-clip"><div class="bars"></div></div></div>
+              <div class="daw-row" data-stem="bass"><span data-l10n="lane_bass">Bass</span><div class="daw-clip"><div class="bars"></div></div></div>
+              <div class="daw-row" data-stem="other"><span data-l10n="lane_other">Other</span><div class="daw-clip"><div class="bars"></div></div></div>
+            </div>
+            <div class="daw-foot"><span data-l10n="daw_playlist">Playlist</span><span data-l10n="daw_rack">Channel rack</span><span data-l10n="daw_piano">Piano roll</span><span data-l10n="daw_auto">Automation</span><span data-l10n="tab_fx">FX</span><span data-l10n="tab_eq">EQ</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band" id="likes" aria-labelledby="likes-title">
+        <div class="shell split">
           <div>
             <h2 id="likes-title" data-l10n="likes_title">Likes Explorer</h2>
-            <p class="lead" data-l10n="likes_copy">Years of likes, indexed privately in your browser. Search any title or artist and jump back in time without endless scrolling.</p>
+            <p class="lead" data-l10n="likes_copy">Years of SoundCloud likes, indexed privately in your browser. Search any title or artist and jump back in time without endless scrolling.</p>
           </div>
           <div class="widget">
             <label class="visually-hidden" for="likes-search" data-l10n="likes_search">Search your likes</label>
@@ -365,30 +564,42 @@
         </div>
       </section>
 
-      <section id="faq" aria-labelledby="faq-title">
+      <section class="band" aria-labelledby="privacy-title">
+        <div class="shell">
+          <h2 id="privacy-title" data-l10n="privacy_title">Your audio stays with you</h2>
+          <ul class="promises" style="margin-top:40px">
+            <li><b data-l10n="promise_1_t">On your device</b><span data-l10n="promise_1_c">Stem separation and audio analysis run in Chrome. Nothing is uploaded.</span></li>
+            <li><b data-l10n="promise_2_t">No account, no ads</b><span data-l10n="promise_2_c">Install it and use it. Every tool is free.</span></li>
+            <li><b data-l10n="promise_3_t">No downloads from sites</b><span data-l10n="promise_3_c">SEIB works on what's playing. It doesn't save videos or tracks.</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="band" id="faq" aria-labelledby="faq-title">
         <div class="shell faq-grid">
           <h2 id="faq-title" data-l10n="faq_title">Questions</h2>
           <div>
-            <details><summary data-l10n="faq_free_q">Is it free?</summary><p data-l10n="faq_free_a">Yes. Every tool is free right now, with no account and no card.</p></details>
-            <details><summary data-l10n="faq_download_q">Does it download SoundCloud tracks?</summary><p data-l10n="faq_download_a">No. Player Tools works on the track playing in SoundCloud's own player. You can save your loops and recordings as WAV.</p></details>
-            <details id="sctd"><summary data-l10n="faq_sctd_q">What happened to SoundCloud Track Downloader?</summary><p data-l10n="faq_sctd_a">It was removed from the Chrome Web Store, so Chrome now flags it and may turn it off. Player Tools is the new extension from the same developer. It's a different product and doesn't download tracks.</p></details>
-            <details id="privacy"><summary data-l10n="faq_privacy_q">Is my audio uploaded anywhere?</summary><p data-l10n="faq_privacy_a">No. Stem separation runs on your device, and your Likes index stays in your browser. This site has no analytics.</p></details>
+            <details><summary data-l10n="faq_free_q">Is it free?</summary><p data-l10n="faq_free_a">Yes. Every tool is free, with no account and no card.</p></details>
+            <details><summary data-l10n="faq_demo_q">Is the studio on this page the real thing?</summary><p data-l10n="faq_demo_a">It runs the extension's own audio code: Keep Tone, the FX, the EQ panel and the recorder. The extension puts those tools next to the YouTube and SoundCloud player and adds the stem extractor, which this page doesn't load.</p></details>
+            <details><summary data-l10n="faq_download_q">Does SEIB download from YouTube or SoundCloud?</summary><p data-l10n="faq_download_a">No. SEIB works on what's already playing in the site's own player. Stems come from audio files you open or from loops you play.</p></details>
+            <details id="sctd"><summary data-l10n="faq_sctd_q">What happened to SoundCloud Track Downloader?</summary><p data-l10n="faq_sctd_a">It was removed from the Chrome Web Store, so Chrome now flags it and may turn it off. SEIB is the new extension from the same developer (it started as Player Tools). It's a different product and doesn't download tracks.</p></details>
+            <details id="privacy"><summary data-l10n="faq_privacy_q">Is my audio uploaded anywhere?</summary><p data-l10n="faq_privacy_a">No. Stem separation and audio analysis run on your device, and your Likes index stays in your browser. Files you open in the studio above never leave this page. This site has no analytics.</p></details>
             <details><summary data-l10n="faq_browsers_q">Which browsers does it work in?</summary><p data-l10n="faq_browsers_a">Chrome on desktop, version 116 or newer. Chromium browsers that install from the Chrome Web Store, like Edge and Brave, can use it too.</p></details>
-            <details><summary data-l10n="faq_official_q">Is this made by SoundCloud?</summary><p data-l10n="faq_official_a">No. Player Tools is an independent extension. It isn't affiliated with or endorsed by SoundCloud.</p></details>
+            <details><summary data-l10n="faq_official_q">Is SEIB made by YouTube or SoundCloud?</summary><p data-l10n="faq_official_a">No. SEIB is an independent extension. It isn't affiliated with or endorsed by YouTube or SoundCloud.</p></details>
           </div>
         </div>
       </section>
 
-      <section class="start" aria-labelledby="start-title">
+      <section class="band start" aria-labelledby="start-title">
         <div class="shell">
           <div class="start-grid">
             <h2 id="start-title" data-l10n="start_title">Three steps to your first loop</h2>
-            <a class="install large" href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=closing&amp;utm_campaign=player-tools"><svg aria-hidden="true"><use href="#i-chrome"/></svg><span data-l10n="hero_cta">Add to Chrome for free</span></a>
+            <a class="install large" href="https://chromewebstore.google.com/detail/soundcloud-player-tools-s/gmlijjdgphenebddlpmpiknmmfijfmnk?utm_source=sctd.vpugliese.online&amp;utm_medium=closing&amp;utm_campaign=seib"><svg aria-hidden="true"><use href="#i-chrome"/></svg><span data-l10n="hero_cta">Add to Chrome, free</span></a>
           </div>
           <ol class="steps">
-            <li data-l10n="start_1">Add Player Tools to Chrome.</li>
-            <li data-l10n="start_2">Reload any SoundCloud tab that was already open.</li>
-            <li data-l10n="start_3">Play a track and open the speedometer next to the play controls.</li>
+            <li data-l10n="start_1">Add SEIB to Chrome.</li>
+            <li data-l10n="start_2">Reload any YouTube or SoundCloud tab that was already open.</li>
+            <li data-l10n="start_3">Play something and click the SEIB button next to the player.</li>
           </ol>
         </div>
       </section>
@@ -396,7 +607,7 @@
 
     <footer>
       <div class="shell">
-        <p style="margin:0" data-l10n="footer_disclaimer">Player Tools is an independent extension and isn't affiliated with SoundCloud.</p>
+        <p style="margin:0" data-l10n="footer_disclaimer">SEIB is an independent extension and isn't affiliated with YouTube or SoundCloud.</p>
         <nav aria-label="Footer"><a href="mailto:it@vpugliese.online" data-l10n="footer_support">Support</a><a href="#privacy" data-l10n="footer_privacy">Privacy</a></nav>
       </div>
     </footer>
@@ -406,5 +617,8 @@
   <script src="./scripts/landing-i18n.js"></script>
   <script src="./scripts/landing-goodbye.js"></script>
   <script src="./scripts/landing.js"></script>
+  <script type="module">
+    if (document.documentElement.dataset.view !== 'goodbye') import('./scripts/landing-studio.mjs');
+  </script>
 </body>
 </html>

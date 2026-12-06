@@ -39,9 +39,15 @@ vm.runInNewContext(read('scripts/landing-i18n.js'), sandbox);
 const i18n = sandbox.window.PTLandingI18n;
 const markupKeys = new Set([...html.matchAll(/data-l10n(?:-placeholder)?="([a-z0-9_]+)"/g)].map((match) => match[1]));
 const goodbyeKeys = new Set([...read('scripts/landing-goodbye.js').matchAll(/\bt\("([a-z0-9_]+)"\)/g)].map((match) => match[1]));
+// Copy the live studio builds at runtime: plain keys plus the stem, pad and FX families.
+const studio = read('scripts/landing-studio.mjs');
+const studioKeys = new Set([...studio.matchAll(/\bt\('([a-z0-9_]+)'/g)].map((match) => match[1]));
+for (const stem of ['vocals', 'drums', 'bass', 'other', 'original']) studioKeys.add(`lane_${stem}`);
+for (const pad of ['kick', 'clap', 'hat', 'snare', 'tom']) studioKeys.add(`pad_${pad}`);
+for (const fx of ['reverb', 'delay', 'flanger', 'phaser', 'crusher', 'saturation']) studioKeys.add(`fx_${fx}`);
 for (const locale of ['en', 'es', 'pt', 'de', 'ru']) {
   i18n.setLocale(locale);
-  for (const key of [...markupKeys, ...goodbyeKeys, 'split_again', 'mix_back', 'doc_title']) {
+  for (const key of [...markupKeys, ...goodbyeKeys, ...studioKeys, 'doc_title']) {
     assert.notStrictEqual(i18n.t(key), key, `${locale} is missing ${key}`);
   }
 }
@@ -51,4 +57,13 @@ const goodbye = read('scripts/landing-goodbye.js');
 assert(goodbye.includes('< 20261007'), 'Legacy cutoff must stay at the first Player Tools version');
 assert(!goodbye.includes('value="yes"'), 'Obsolete promo reason must stay removed');
 
-console.log(`Landing verification passed (${markupKeys.size} markup keys, ${goodbyeKeys.size} goodbye keys, 5 locales).`);
+// The studio runs the extension's own audio modules instead of a look-alike.
+assert(html.includes('id="studio"'), 'Landing needs the live studio');
+for (const module of ['./local-audio-output.mjs', './ui-knob.mjs', './stem-tone-processor.mjs', './record-processor.js']) {
+  assert(studio.includes(module), `Studio must use ${module}`);
+}
+for (const script of ['audio-effects-core.js', 'parametric-eq.js', 'parametric-eq-ui.js', 'record-core.js', 'record-ui.js', 'spectral-waveform.js']) {
+  assert(html.includes(`./scripts/${script}`), `Landing must load ${script} for the studio`);
+}
+
+console.log(`Landing verification passed (${markupKeys.size} markup keys, ${studioKeys.size} studio keys, ${goodbyeKeys.size} goodbye keys, 5 locales).`);

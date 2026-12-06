@@ -20,7 +20,7 @@
     return year * 10000 + month * 100 + day < 20261007;
   }
   const legacy = isLegacy(extensionVersion);
-  const storeLink = `${STORE_URL}?utm_source=sctd.vpugliese.online&utm_medium=${legacy ? "uninstall-sctd" : "uninstall-tools"}&utm_campaign=player-tools`;
+  const storeLink = `${STORE_URL}?utm_source=sctd.vpugliese.online&utm_medium=${legacy ? "uninstall-sctd" : "uninstall-tools"}&utm_campaign=seib`;
 
   const reasons = [
     ["confusing_to_use", "reason_confusing"],
@@ -45,7 +45,7 @@
 
   const root = document.getElementById("goodbye-root");
   root.innerHTML = `<main class="bye" aria-labelledby="bye-title">
-    <a class="brand" href="/"><img src="./assets/icon128.png" alt="" width="36" height="36">Player Tools</a>
+    <a class="brand" href="/"><img src="./assets/icon128.png" alt="" width="36" height="36">SEIB</a>
     ${pitch}
     <section class="bye-feedback" aria-labelledby="form-title">
       <h2 id="form-title">${t("bye_form_title")}</h2>
