@@ -32,7 +32,7 @@ function smokePackage(zipPath, apiPermission) {
   prohibited.push(...files.filter(entry => /^(?:scripts\/(?:icon-(?:vectors|aliases|include)\.json|build-icons\.cjs|icons-runtime\.js)|assets\/icons\/.*\.svg|[._]fl-studio-icons\/)/.test(entry)));
   if (prohibited.length) throw new Error(`Package contains development-only files: ${prohibited.join(', ')}`);
   for (const required of ['manifest.json', 'popup.html', 'offscreen.html', 'stems.html', 'assets/stems.css', 'assets/icon-cursors.css', 'scripts/icons.js', 'scripts/icons-client.js', 'scripts/local-audio-output.mjs',
-    'scripts/stem-worker.mjs', 'scripts/stem-model.mjs', 'scripts/stem-audio.mjs', 'scripts/stem-jobs.js', 'scripts/stem-effects.mjs',
+    'scripts/stem-worker.mjs', 'scripts/stem-model.mjs', 'scripts/stem-audio.mjs', 'scripts/stem-jobs.js', 'scripts/stem-device-chain.mjs', 'scripts/stem-chain-ui.mjs', 'scripts/stem-device-charts.mjs', 'scripts/stem-limiter-display.mjs',
     'scripts/stem-presets.mjs', 'scripts/stem-library-ui.mjs', 'scripts/stem-tone-processor.mjs',
     'scripts/stem-playlist.mjs', 'scripts/stem-playlist-core.mjs', 'scripts/stem-playlist-audio.mjs', 'scripts/stem-playlist-stretch.mjs', 'scripts/stem-playlist-worker.mjs', 'assets/stem-playlist.css',
     'scripts/stem-loop.mjs', 'scripts/stem-sampler.mjs', 'scripts/stem-pattern-core.mjs', 'scripts/stem-note-recording.mjs', 'scripts/stem-instruments.mjs', 'scripts/stem-channel-rack.mjs', 'scripts/stem-piano.mjs', 'scripts/stem-spectrum.mjs',
@@ -54,6 +54,22 @@ function smokePackage(zipPath, apiPermission) {
   for (const script of referencedScripts) {
     const entry = script.replace(/^\.\//, '');
     if (!entries.has(entry)) throw new Error(`Package smoke check: runtime script ${script} is missing.`);
+  }
+  // A module or stylesheet missing from the allow-list breaks a whole page without a
+  // visible error (2026.11.17 shipped stems.html without ui-drag-number.mjs), so walk
+  // every page's module graph and stylesheets, not only its top-level script tags.
+  const pending = ['popup.html', 'offscreen.html', 'stems.html'].flatMap(html =>
+    [...zipText(zipPath, html).matchAll(/<(?:script|link)[^>]+(?:src|href)=["']([^"':]+)["']/g)].map(match => match[1].replace(/^\.\//, '')));
+  const visited = new Set();
+  while (pending.length) {
+    const entry = pending.pop();
+    if (visited.has(entry) || entry.endsWith('/')) continue;
+    visited.add(entry);
+    if (!entries.has(entry)) throw new Error(`Package smoke check: page dependency ${entry} is missing.`);
+    if (!/\.m?js$/.test(entry)) continue;
+    for (const match of zipText(zipPath, entry).matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\bnew URL\(\s*|addModule\(\s*)["'](\.{1,2}\/[^"']+)["']/g)) {
+      pending.push(path.posix.normalize(path.posix.join(path.posix.dirname(entry), match[1])));
+    }
   }
   const commerce = zipText(zipPath, 'scripts/player-tools-commerce.js');
   if (/TEST_LOGIN|TEST_PLAYER_TOOLS_PRO|username:\s*"1",\s*password:\s*"1"/.test(commerce)) {

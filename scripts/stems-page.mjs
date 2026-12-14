@@ -1,5 +1,5 @@
 import { createInstruments } from './stem-instruments.mjs';
-import { mountChannelRack } from './stem-channel-rack.mjs';
+import { mountChannelRack, pluginShell } from './stem-channel-rack.mjs';
 import { mountPianoRoll } from './stem-piano.mjs';
 import { createEqualizedOutput } from './local-audio-output.mjs';
 import { createStemLoop } from './stem-loop.mjs';
@@ -13,8 +13,11 @@ import { mountExtractDialog } from './stem-extract-dialog.mjs';
 import { toast, dismissToast, configureToasts } from './ui-toast.mjs';
 import { mountModuleWindow } from './stem-module-window.mjs';
 import { mountRequests } from './stem-requests.mjs';
-import { mountEffects } from './stem-effects.mjs';
-import { createChannelFx, normalizeTrackFx } from './stem-channel-fx.mjs';
+import { DEVICE_TYPES, createDeviceChain, createDevice, legacyChain } from './stem-device-chain.mjs';
+const DEVICE_LABEL = type => DEVICE_TYPES[type].label;
+import { mountChainEditor } from './stem-chain-ui.mjs';
+import { mountYouTubeDialog } from './stem-youtube-dialog.mjs';
+import { mountRegionPicker } from './stem-region-picker.mjs';
 import { spectrumOf } from './stem-spectrum.mjs';
 import { mountOutputMonitor } from './stem-output-monitor.mjs';
 
@@ -35,7 +38,7 @@ const translations = {
     resetVolume: 'Double-click to reset', another: 'Another tab is separating audio. Wait for it to finish or cancel it first.',
     failed: 'Separation failed. Retry, or try a shorter loop and close other heavy tabs.', prepareFailed: 'The extension could not prepare this loop.',
     infoFailed: 'The selected loop could not be loaded.', timeout: 'Separation timed out. Try a shorter loop.', invalidAudio: 'The loop audio is invalid.',
-    tooLong: 'The rendered loop exceeds 2 minutes.', clipTooLong: 'Trim the clip to 2 minutes or less to separate it.', cacheClearFailed: 'The cached model could not be removed.', playbackFailed: 'Audio playback could not start.', loop: 'Loop',
+    tooLong: 'The rendered loop exceeds 2 minutes.', clipTooLong: 'Separation takes up to 2 minutes: trim the clip, or mark a loop of up to 2 minutes over it on the ruler.', cacheClearFailed: 'The cached model could not be removed.', playbackFailed: 'Audio playback could not start.', loop: 'Loop',
   },
   es: {
     pageTitle: 'SEIB · Separador de stems', workspace: 'Separá. Mezclá. Hacelo tuyo.', experimental: 'Experimental', selected: 'LOOP SELECCIONADO',
@@ -53,7 +56,7 @@ const translations = {
     resetVolume: 'Doble clic para restablecer', another: 'Otra pestaña está separando audio. Esperá a que termine o cancelala primero.',
     failed: 'No se pudo separar. Reintentá o probá un loop más corto y cerrá otras pestañas pesadas.', prepareFailed: 'La extensión no pudo preparar este loop.',
     infoFailed: 'No se pudo cargar el loop seleccionado.', timeout: 'La separación tardó demasiado. Probá con un loop más corto.', invalidAudio: 'El audio del loop no es válido.',
-    tooLong: 'El loop procesado supera los 2 minutos.', clipTooLong: 'Recortá el clip a 2 minutos o menos para separarlo.', cacheClearFailed: 'No se pudo eliminar el modelo de la caché.', playbackFailed: 'No se pudo iniciar la reproducción.', loop: 'Loop',
+    tooLong: 'El loop procesado supera los 2 minutos.', clipTooLong: 'La separación admite hasta 2 minutos: recortá el clip o marcá encima un loop de hasta 2 minutos en la regla.', cacheClearFailed: 'No se pudo eliminar el modelo de la caché.', playbackFailed: 'No se pudo iniciar la reproducción.', loop: 'Loop',
   },
   de: {
     pageTitle: 'SEIB · Stem-Extraktor', workspace: 'Trennen. Mischen. Deinen Sound finden.', experimental: 'Experimentell', selected: 'AUSGEWÄHLTER LOOP',
@@ -289,14 +292,16 @@ function reconcileChannels() {
 // the speed slider next to the tempo controls.
 // Tool windows: orange buttons together in the transport bar.
 const say = (en, es) => locale === 'es' ? es : en;
-let moduleWindows = {}, eqTargetSelect = null, fxTargetSelect = null;
+let moduleWindows = {}, eqTargetSelect = null, chainEditor = null, fxTargetSelect = null, fxTarget = 'master';
+// The FXs window shows the master rack or one channel's effect chain, in this host.
+const chainHost = document.createElement('div'); chainHost.className = 'fx-chain-host';
 const WINDOWS = [
   { id: 'rack', icon: 'window-rack', name: say('Channel rack', 'Channel rack'), key: 'F6', keys: ['f6'], color: '#7bd88f',
     detail: say('the focused track cut into eight pads and its step patterns', 'la pista enfocada cortada en ocho pads y sus patrones de pasos') },
   { id: 'piano', icon: 'window-piano', name: say('Piano roll', 'Piano roll'), key: 'F7', keys: ['f7'], color: '#c792ea',
     detail: say('notes of the focused pattern', 'las notas del patrón enfocado') },
   { id: 'fx', icon: 'window-fx', name: 'FXs', key: 'F4', keys: ['f4'], color: '#ff9955',
-    detail: say('all six effects on each channel and the master', 'los seis efectos en cada canal y en el master') },
+    detail: say('the master effects, or the effect chain of the channel you pick', 'los efectos del master, o la cadena de efectos del canal que elijas') },
   { id: 'eq', icon: 'window-eq', name: say('Parametric EQ', 'EQ paramétrico'), key: 'F9', keys: ['f9'], color: '#4fc3f7',
     detail: say('equalizer of the selected channel, or of the master', 'ecualizador del canal seleccionado o del master') },
   { id: 'recorder', icon: 'window-recorder', name: say('Recorder', 'Grabadora'), key: 'F10', keys: ['f10'], color: '#ff4d6d',
@@ -320,22 +325,23 @@ document.addEventListener('scdl:tooltips-changed', renderTooltipsToggle);
 window.addEventListener('storage', renderTooltipsToggle);
 const playlist = mountPlaylist({ container: $('playlist'), toolbarHost: $('transport'), playButton: false, windows: WINDOWS, windowHome: $('mix-tools'),
   inspectorHost: document.querySelector('.daw-lower'),
+  // Undo, Space and the other playlist keys also work while editing a channel's chain.
+  keyHosts: [chainHost],
   // One line: play, tempo and speed, then the windows and the export.
   toolbarStart: [$('play')], tempoControls: [document.querySelector('.stem-tempo')], toolbarEnd: [tooltipsToggle, $('header-pin')],
   // Right-click > Extract stems… on any audio clip opens the extraction window.
   onSeparate: target => openExtract(target),
   getUsedSampleIds: () => instruments.usedSampleIds(),
   onPatternAction(action, id) {
-    if (action === 'fx') { selectFxChannel(id); moduleWindows.fx?.reveal(); return; }
+    if (action === 'fx') { openChannelChain(id); return; }
     const pattern = id.slice('pattern:'.length); if (action === 'duplicate') instruments?.duplicatePattern(pattern); else instruments?.deletePattern(pattern);
   },
   audio: playlistAudio, channel: channelForTrack,
   // The master EQ is the last insert of the WAV export too.
   masterEq: () => mixOutput.snapshot().eq,
-  masterFx: () => mixOutput.effectsSettings(),
-  masterEffects: () => mixOutput.effects,
+  masterEffects: () => masterBus,
   onLoopChange(range) { stemLoop.setRange(range ? { startMs: range.start * 1000, endMs: range.end * 1000, durationMs: original?.duration * 1000 || range.end * 1000 } : null); },
-  onChange() { reconcileChannels(); renderChannels(); instruments?.sync(); syncChannelEq(); syncChannelFx(); libraryUI?.changed(); },
+  onChange() { reconcileChannels(); renderChannels(); instruments?.sync(); syncChannelEq(); syncChannelChains(); libraryUI?.changed(); },
   // Selecting a pattern clip opens that pattern, as double-clicking one does in FL Studio.
   onSelect(asset) { if (asset?.pattern) instruments?.focusPattern(asset.id.slice('pattern:'.length)); },
   onRackSample(key) { instruments.focus(key); channelRack.showChannels(); moduleWindows.rack?.reveal(); },
@@ -392,48 +398,58 @@ instruments.on(kind => {
   else if (!kind.startsWith('before')) playlist.refreshSampleUsage();
 });
 // Pads and piano notes are auditions: they skip the playlist fader and Keep Tone, but go
-// through their track's FX and EQ and then the master, like an FL Studio mixer insert.
+// through their track's device chain and then the master, like a mixer insert.
 const auditionBuses = new Map();
+// The master's device chain sits in front of the master EQ: every source plays into it.
+let masterBus = null;
+function masterInput() {
+  const context = mixOutput.getPlaybackContext();
+  if (!masterBus || masterBus.context !== context) {
+    masterBus?.dispose();
+    masterBus = Object.assign(createDeviceChain({ context, output: mixOutput.input() }), { context });
+    applyMasterChain();
+  }
+  return masterBus.input;
+}
+function applyMasterChain() { masterBus?.apply(playlist.trackChain('master')); }
 function auditionInput(key) {
   const context = mixOutput.getPlaybackContext();
   outputMonitor.wake();
-  if (!key) return mixOutput.input();
+  if (!key) return masterInput();
   let bus = auditionBuses.get(key);
   if (!bus || bus.context !== context) {
-    bus?.fx.dispose(); bus?.graph.dispose();
-    const graph = globalThis.SCParametricEQ.createGraph(context, { analyse: true });
-    graph.output.connect(mixOutput.input());
-    const fx = createChannelFx({ context, output: graph.input, settings: playlist.trackFx(key) });
-    bus = { context, graph, fx, settings: '' }; auditionBuses.set(key, bus);
+    bus?.chain.dispose();
+    bus = { context, chain: createDeviceChain({ context, output: masterInput() }) }; auditionBuses.set(key, bus);
   }
-  applyAuditionEq(key, bus);
-  bus.fx.apply(playlist.trackFx(key));
-  return bus.fx.input;
+  bus.chain.apply(playlist.trackChain(key));
+  return bus.chain.input;
 }
-function applyAuditionEq(key, bus = auditionBuses.get(key)) {
-  if (!bus) return;
-  const eq = playlist.trackEq(key), settings = JSON.stringify(eq);
-  if (settings !== bus.settings) { bus.graph.apply(eq, false, !bus.settings); bus.settings = settings; }
-}
+function applyAuditionChain(key, bus = auditionBuses.get(key)) { if (key === 'master') applyMasterChain(); else bus?.chain.apply(playlist.trackChain(key)); }
 const pluginAudio = { audioContext: () => mixOutput.getPlaybackContext(), output: auditionInput };
-// The EQ window edits the master or one channel; one editor follows the selected target.
+// The EQ window edits the master EQ or one EQ device of a chain ('key|deviceId'; key may be 'master').
 let eqTarget = 'master';
-const eqChannel = () => eqTarget !== 'master' && playlist.track(eqTarget) ? eqTarget : null;
+function eqDevice() {
+  if (eqTarget === 'master') return null;
+  const [key, id] = eqTarget.split('|');
+  const device = (key === 'master' || playlist.track(key)) && playlist.trackChain(key).find(item => item.id === id && item.type === 'eq');
+  return device ? { key, id, device } : null;
+}
 const eqEffects = {
   snapshot() {
-    const key = eqChannel();
-    return key ? { eq: globalThis.SCParametricEQ.normalize(playlist.trackEq(key)), initialized: true, available: true, bypassed: false } : mixOutput.snapshot();
+    const target = eqDevice();
+    return target ? { eq: globalThis.SCParametricEQ.normalize(target.device.params.eq), initialized: true, available: true, bypassed: !target.device.on } : mixOutput.snapshot();
   },
   setEqualizer(value) {
-    const key = eqChannel();
-    if (!key) { mixOutput.setEqualizer(value); return; }
-    playlist.setTrackEq(key, globalThis.SCParametricEQ.validate(value)); applyAuditionEq(key);
+    const target = eqDevice();
+    if (!target) { mixOutput.setEqualizer(value); return; }
+    playlist.setDeviceEq(target.key, target.id, globalThis.SCParametricEQ.validate(value)); applyAuditionChain(target.key);
   },
   // The spectrum of what is sounding: the song insert while playing, else the auditions.
   analyseEqualizer() {
-    const key = eqChannel();
-    if (!key) return mixOutput.analyseEqualizer();
-    const song = playlist.trackGraph(key), audition = auditionBuses.get(key)?.graph || null;
+    const target = eqDevice();
+    if (!target) return mixOutput.analyseEqualizer();
+    if (target.key === 'master') return masterBus?.eqGraph(target.id) || null;
+    const song = playlist.trackGraph(target.key, target.id), audition = auditionBuses.get(target.key)?.chain.eqGraph(target.id) || null;
     return playlist.playing() ? song || audition : audition || song;
   },
 };
@@ -442,40 +458,9 @@ const channelRack = mountChannelRack({ container: $('mix-tools'), instruments, .
   openPianoRoll: () => { moduleWindows.piano?.reveal(); pianoRoll.open(); } });
 const pianoRoll = mountPianoRoll({ container: $('mix-tools'), instruments, ...pluginAudio, report: playbackError });
 const requestsList = mountRequests({ container: $('mix-tools'), t: say, locale });
-let fxTarget = 'master';
-const fxChannel = () => fxTarget !== 'master' && playlist.track(fxTarget) ? fxTarget : null;
-const channelFxState = () => normalizeTrackFx(playlist.trackFx(fxChannel()));
-function editChannelFx(change) {
-  const value = channelFxState(); change(value); playlist.setTrackFx(fxChannel(), normalizeTrackFx(value));
-}
-const fxEffects = {
-  snapshot: () => fxChannel() ? { ...channelFxState(), available: true, initialized: true } : mixOutput.effects.snapshot(),
-  set(name, value) { if (!fxChannel()) return mixOutput.effects.set(name, value); editChannelFx(state => { state[name] = value; state.preset = 'custom'; }); },
-  setCharacter(name, value) { if (!fxChannel()) return mixOutput.effects.setCharacter(name, value); editChannelFx(state => { state[name] = value; state.preset = 'custom'; }); },
-  setBypassed(value) { if (!fxChannel()) return mixOutput.effects.setBypassed(value); editChannelFx(state => { state.bypassed = value; }); },
-  applyPreset(name) { if (!fxChannel()) return mixOutput.effects.applyPreset(name); editChannelFx(state => Object.assign(state, globalThis.SCTempoEffects.PRESETS[name], { preset: name })); },
-  reset() { if (!fxChannel()) return mixOutput.effects.reset(); playlist.setTrackFx(fxChannel(), normalizeTrackFx(null)); },
-  isDelayFrozen() { const key = fxChannel(); return key ? !!(playlist.trackEffects(key)?.isDelayFrozen() || auditionBuses.get(key)?.fx.isDelayFrozen()) : mixOutput.effects.isDelayFrozen(); },
-  setDelayFreeze(value) {
-    const key = fxChannel(); if (!key) return mixOutput.effects.setDelayFreeze(value);
-    const song = playlist.trackEffects(key)?.setDelayFreeze(value), audition = auditionBuses.get(key)?.fx.setDelayFreeze(value);
-    return !!(song || audition);
-  },
-};
-const effectsUI = mountEffects({ container: $('mix-tools'), effects: fxEffects, t: say,
-  changed: () => libraryUI?.changed(), report: playbackError,
-  onAutomationRequest(event, param, value) {
-    const track = fxChannel() ? playlist.track(fxTarget).id : 'master';
-    contextMenu(event, [{ label: say('Create automation clip', 'Crear clip de automatización'), icon: 'waveform',
-      action: () => playlist.createAutomation({ track, param: `fx.${param}` }, { value, name: `${fxTargetSelect.selectedOptions[0].textContent} · ${param}` }) }]);
-  },
-  pauseForFreeze() {
-    const song = playlist.playing(), pattern = instruments.playing();
-    if (song) playlist.pause();
-    if (pattern) instruments.stop();
-    return () => { if (song && !playlist.playing()) playlist.toggle(); else if (pattern && !instruments.playing()) instruments.play().catch(playbackError); };
-  },
-});
+// The FXs window: the effect chain of the master or of one channel (picked at its top).
+const effectsUI = pluginShell({ container: $('mix-tools'), id: 'stem-fx', title: 'FXs · Master', icon: 'plugin', className: 'stem-fx' });
+effectsUI.setCollapsed(false);
 const equalizerUI = globalThis.SCParametricEQUI.mount({
   container: $('mix-tools'), effects: eqEffects, isAllowed: () => true, authorize: async () => true,
   onChange: () => libraryUI?.changed(), pro: false,
@@ -485,31 +470,72 @@ const recorderUI = globalThis.SCRecordUI.mount({
   moduleUrl: new URL('./record-processor.js', import.meta.url).href,
 });
 
+// The device chain of the master or of a channel, in the FXs window.
+effectsUI.body.prepend(chainHost);
+// The live chain a device runs in: the master bus, a playing channel, or its audition.
+const runningChain = key => key === 'master' ? masterBus : null;
+chainEditor = mountChainEditor({ host: chainHost, playlist, t: say, contextMenu,
+  channelName: track => channelName(track), channelColor: track => track.color || CHANNEL_COLORS[track.stem] || null,
+  onEditEq: (key, id) => { selectEqChannel(`${key}|${id}`); moduleWindows.eq?.reveal(); },
+  onAutomate: (key, type, param, value) => {
+    const track = key === 'master' ? null : playlist.track(key);
+    return playlist.createAutomation({ track: track ? track.id : 'master', param: `fx.${param}` }, { value, name: `${track ? channelName(track) : 'Master'} · ${param}` });
+  },
+  meter: (key, id) => runningChain(key)?.meter(id) ?? (playlist.playing() ? playlist.trackMeter(key, id) : auditionBuses.get(key)?.chain.meter(id) ?? playlist.trackMeter(key, id)),
+  // Echo's Hold to Freeze acts on whatever is running the device.
+  action(key, id, name, on) {
+    if (runningChain(key)) return runningChain(key).action(id, name, on);
+    const song = playlist.deviceAction(key, id, name, on), audition = auditionBuses.get(key)?.chain.action(id, name, on);
+    return song || !!audition;
+  },
+  frozen: (key, id) => runningChain(key)?.frozen(id) || playlist.deviceFrozen(key, id) || !!auditionBuses.get(key)?.chain.frozen(id),
+  onLive: key => applyAuditionChain(key) });
+// Its target: Master, then every channel, like the EQ window's.
 fxTargetSelect = document.createElement('select');
 {
-  const row = document.createElement('label'); row.className = 'peq-target fx-target';
+  const row = document.createElement('label'); row.className = 'fx-target';
   const caption = document.createElement('span'); caption.textContent = say('Channel', 'Canal');
   fxTargetSelect.setAttribute('aria-label', say('FX channel', 'Canal de FX'));
-  fxTargetSelect.onchange = () => selectFxChannel(fxTargetSelect.value);
-  row.append(caption, fxTargetSelect); effectsUI.section.querySelector('.stem-plugin-body').prepend(row);
+  fxTargetSelect.dataset.scdlTooltip = say('Whose effect chain: the master, or one channel', 'De quién es la cadena de efectos: del master o de un canal');
+  fxTargetSelect.onchange = () => selectFxTarget(fxTargetSelect.value);
+  row.append(caption, fxTargetSelect);
+  effectsUI.body.prepend(row);
 }
 function renderFxTargets() {
+  if (!fxTargetSelect || !chainEditor) return;
   const options = [['master', 'Master'], ...playlist.tracks().filter(track => track.kind !== 'automation').map(track => [track.stem || track.id, channelName(track)])];
-  const key = JSON.stringify(options);
+  const key = options.map(option => option.join(':')).join('|');
   if (fxTargetSelect.dataset.key !== key) { fxTargetSelect.dataset.key = key; fxTargetSelect.replaceChildren(...options.map(([value, label]) => new Option(label, value))); }
-  if (!fxChannel()) fxTarget = 'master';
+  if (fxTarget !== 'master' && !playlist.track(fxTarget)) fxTarget = 'master';
   fxTargetSelect.value = fxTarget;
-  effectsUI.section.querySelector('.tool-section-title').textContent = `FXs · ${fxTargetSelect.selectedOptions[0].textContent}`;
+  if (chainEditor.channel() !== fxTarget) chainEditor.open(fxTarget);
+  effectsUI.section.querySelector('.tool-section-title').textContent = `FXs · ${fxTargetSelect.selectedOptions[0]?.textContent || 'Master'}`;
+  for (const [stem, item] of channels) item.chainButton?.setAttribute('aria-pressed', String(isChainShown(stem)));
 }
-function selectFxChannel(key) {
-  effectsUI.cancelFreeze(); fxTarget = key || 'master'; renderFxTargets(); effectsUI.reset();
+function selectFxTarget(target) { fxTarget = target || 'master'; renderFxTargets(); }
+function isChainShown(key) { return fxTarget === key && !!moduleWindows.fx?.isOpen(); }
+// The channel's FX button and menu open its chain in the FXs window; the button closes it again.
+function openChannelChain(key) { selectFxTarget(key); moduleWindows.fx?.reveal(); }
+function toggleChannelChain(key) { if (isChainShown(key)) moduleWindows.fx.close(); else openChannelChain(key); }
+// Channel menus: the chain, or its first EQ device (one is added when there is none).
+function openChannelEq(key) {
+  let device = playlist.trackChain(key).find(item => item.type === 'eq');
+  if (!device) {
+    device = createDevice('eq');
+    if (!playlist.setTrackChain(key, [...playlist.trackChain(key), device])) return;
+  }
+  selectEqChannel(`${key}|${device.id}`); moduleWindows.eq?.reveal();
 }
-function syncChannelFx() {
-  if (!fxTargetSelect) return;
-  renderFxTargets(); effectsUI.sync();
-  for (const [key, bus] of auditionBuses) if (playlist.track(key)) bus.fx.apply(playlist.trackFx(key));
+function syncChannelChains() {
+  if (!chainEditor) return;
+  for (const [key, bus] of auditionBuses) {
+    if (playlist.track(key)) applyAuditionChain(key, bus);
+    else { bus.chain.dispose(); auditionBuses.delete(key); }
+  }
+  applyMasterChain();
+  for (const [stem, item] of channels) renderChainButton(stem, item);
+  renderFxTargets(); chainEditor.sync();
 }
-renderFxTargets();
 equalizerUI.setCollapsed(false);
 recorderUI.setCollapsed(false);
 // Channel selector of the EQ window: Master, then every playlist channel.
@@ -524,14 +550,18 @@ eqTargetSelect = document.createElement('select');
   $('scdl-parametric-eq').querySelector('.peq-body').prepend(row);
 }
 function channelName(track) { return track.stem ? text(track.stem) : track.name; }
+// Master, then every EQ device of every channel chain.
 function renderEqTargets() {
-  const options = [['master', 'Master'], ...playlist.tracks().filter(track => track.kind !== 'automation').map(track => [track.stem || track.id, channelName(track)])];
+  const options = [['master', 'Master']];
+  for (const [key, name] of [['master', 'Master FX'], ...playlist.tracks().filter(track => track.kind !== 'automation').map(track => [track.stem || track.id, channelName(track)])]) {
+    const eqs = playlist.trackChain(key).filter(item => item.type === 'eq');
+    eqs.forEach((device, index) => options.push([`${key}|${device.id}`, `${name} · EQ${eqs.length > 1 ? ` ${index + 1}` : ''}`]));
+  }
   const key = options.map(option => option.join(':')).join('|');
   if (eqTargetSelect.dataset.key !== key) { eqTargetSelect.dataset.key = key; eqTargetSelect.replaceChildren(...options.map(([value, label]) => new Option(label, value))); }
-  if (!eqChannel()) eqTarget = 'master';
+  if (!eqDevice()) eqTarget = 'master';
   eqTargetSelect.value = eqTarget;
-  const track = eqChannel() && playlist.track(eqTarget);
-  $('scdl-parametric-eq').querySelector('.tool-section-title').textContent = track ? `${pt('Parametric EQ')} · ${channelName(track)}` : `${pt('Parametric EQ')} · Master`;
+  $('scdl-parametric-eq').querySelector('.tool-section-title').textContent = `${pt('Parametric EQ')} · ${eqTargetSelect.selectedOptions[0]?.textContent || 'Master'}`;
 }
 function selectEqChannel(key) { eqTarget = key || 'master'; renderEqTargets(); equalizerUI.reset(); }
 // Track changes (undo, presets, new tracks) reach the selector, the editor and the auditions.
@@ -539,18 +569,14 @@ function syncChannelEq() {
   if (!eqTargetSelect) return;
   const before = eqTarget; renderEqTargets();
   if (before !== eqTarget) equalizerUI.reset(); else equalizerUI.sync();
-  for (const [key, bus] of auditionBuses) {
-    if (playlist.track(key)) applyAuditionEq(key, bus);
-    else { bus.fx.dispose(); bus.graph.dispose(); auditionBuses.delete(key); }
-  }
 }
 renderEqTargets();
 channelRack.setCollapsed(false); pianoRoll.setCollapsed(false); requestsList.setCollapsed(false);
 // Modules stay expanded, opened from their buttons or keys.
 {
   const sections = { rack: $('stem-rack'), piano: $('stem-piano-roll'), fx: effectsUI.section, eq: $('scdl-parametric-eq'), recorder: $('scdl-record'), requests: requestsList.section };
-  const sizes = { rack: { width: 940, height: 470, offset: 0 }, piano: { width: 940, height: 470, offset: 28 }, fx: { width: 880, height: 550, offset: 42 }, eq: { width: 680, height: 380, offset: 56 }, recorder: { width: 600, height: 300, offset: 84 }, requests: { width: 520, height: 460, offset: 98 } };
-  const visibility = { fx: value => effectsUI.setVisible(value), eq: value => equalizerUI.setVisible(value), recorder: value => recorderUI.setVisible(value) };
+  const sizes = { rack: { width: 940, height: 470, offset: 0 }, piano: { width: 940, height: 470, offset: 28 }, fx: { width: 880, height: 470, offset: 42 }, eq: { width: 680, height: 380, offset: 56 }, recorder: { width: 600, height: 300, offset: 84 }, requests: { width: 520, height: 460, offset: 98 } };
+  const visibility = { fx: value => { effectsUI.setVisible(value); chainEditor.setVisible(value); }, eq: value => equalizerUI.setVisible(value), recorder: value => recorderUI.setVisible(value) };
   const shown = { rack: () => channelRack.open(), piano: () => pianoRoll.open(), requests: () => requestsList.open() };
   for (const item of WINDOWS) {
     const section = sections[item.id];
@@ -558,7 +584,7 @@ channelRack.setCollapsed(false); pianoRoll.setCollapsed(false); requestsList.set
     section.hidden = false;
     moduleWindows[item.id] = mountModuleWindow({ id: item.id, section, header: section.querySelector('.tool-section-header'), home: $('mix-tools'),
       t: say, size: sizes[item.id], setVisible: visibility[item.id], onShow: shown[item.id],
-      onChange: open => playlist.windowButton(item.id)?.setAttribute('aria-pressed', String(open)) });
+      onChange: open => { playlist.windowButton(item.id)?.setAttribute('aria-pressed', String(open)); if (item.id === 'fx') renderFxTargets(); } });
   }
 }
 function revealAudition() {
@@ -573,7 +599,34 @@ const localCopy = ({
 })[locale] || [];
 for (const [id, index] of Object.entries({ 'import-title': 2, 'import-confirm': 2,
   'import-name-label': 3, 'import-start-label': 4, 'import-end-label': 5, 'import-cancel': 6, 'import-range-hint': 1 })) $(id).textContent = localCopy[index];
-let importDraft = null;
+const youtubeDialog = mountYouTubeDialog({ t: say, open: url => chrome.tabs.create({ url }) });
+let importDraft = null, importPicker = null, importPreview = null;
+// The whole file as a waveform: drag the region to import (up to 2 minutes), or type it.
+const previewCopy = { en: ['Preview', 'Stop'], es: ['Escuchar', 'Detener'] }[locale] || ['Preview', 'Stop'];
+function stopImportPreview() {
+  if (!importPreview) return;
+  const { source, frame } = importPreview; importPreview = null;
+  cancelAnimationFrame(frame); try { source.stop(); } catch {} source.disconnect();
+  importPicker?.setPlayhead(null);
+  $('import-preview').textContent = `▶ ${previewCopy[0]}`; $('import-preview').setAttribute('aria-pressed', 'false');
+}
+$('import-preview').textContent = `▶ ${previewCopy[0]}`;
+$('import-preview').onclick = () => {
+  if (importPreview) { stopImportPreview(); return; }
+  if (!importDraft || !importPicker) return;
+  const { start, end } = importPicker.region(), context = mixOutput.getPlaybackContext();
+  const source = context.createBufferSource(); source.buffer = importDraft.decoded; source.connect(masterInput());
+  context.resume().catch(() => {});
+  const began = context.currentTime; source.start(0, start, end - start);
+  source.onended = () => { if (importPreview?.source === source) stopImportPreview(); };
+  const tick = () => { if (importPreview?.source !== source) return; importPicker.setPlayhead(start + context.currentTime - began); importPreview.frame = requestAnimationFrame(tick); };
+  importPreview = { source, frame: requestAnimationFrame(tick) };
+  $('import-preview').textContent = `■ ${previewCopy[1]}`; $('import-preview').setAttribute('aria-pressed', 'true');
+};
+for (const id of ['import-start', 'import-end']) $(id).addEventListener('input', () => {
+  const start = Number($('import-start').value), end = Number($('import-end').value);
+  if (Number.isFinite(start) && Number.isFinite(end) && end > start) importPicker?.set(start, end);
+});
 $('audio-file').onchange = async event => {
   const file = event.target.files[0]; event.target.value = '';
   if (!file || busy || libraryOperating) return;
@@ -591,11 +644,14 @@ $('audio-file').onchange = async event => {
     $('import-start').max = $('import-end').max = String(duration);
     $('import-error').textContent = '';
     $('import-dialog').showModal();
+    importPicker?.dispose();
+    importPicker = mountRegionPicker({ host: $('import-wave'), buffer: decoded, maxSeconds: MAX_SECONDS, label: localCopy[1],
+      onChange({ start, end }) { $('import-start').value = String(Math.round(start * 1000) / 1000); $('import-end').value = String(Math.round(end * 1000) / 1000); if (importPreview) stopImportPreview(); } });
     dismissToast('task');
   } catch (error) { console.error('[Stems import]', error); importDraft = null; setBusy(false); status(localCopy[8], 'error'); }
 };
 $('import-cancel').onclick = () => $('import-dialog').close();
-$('import-dialog').addEventListener('close', () => { importDraft = null; setBusy(false); });
+$('import-dialog').addEventListener('close', () => { stopImportPreview(); importPicker?.dispose(); importPicker = null; importDraft = null; setBusy(false); });
 $('import-form').onsubmit = async event => {
   event.preventDefault();
   if (!importDraft) return;
@@ -649,10 +705,12 @@ async function loadRecording() {
 const settings = () => ({ ...instruments.snapshot(),
   states: STEMS.map(stem => { const track = playlist.track(stem); return { muted: !!track?.mute, solo: false, gain: track?.gain ?? 1 }; }),
   original: { muted: !!playlist.track('original')?.mute, gain: playlist.track('original')?.gain ?? 1, removed: removeOriginal },
-  rate, keepTone, stems: [...stemChoice], eq: mixOutput.snapshot().eq, fx: mixOutput.effectsSettings(), playlist: playlist.snapshot() });
+  rate, keepTone, stems: [...stemChoice], eq: mixOutput.snapshot().eq, playlist: playlist.snapshot() });
 libraryUI = mountStemLibrary({ locale, report: status, canSave: () => !!info && !!original,
   // "Empty project from imported audio" in the project menu: choose a file, then a segment.
   onImport() { if (importReady && !busy && !libraryOperating) $('audio-file').click(); },
+  // "Empty project from a YouTube loop": the loop is recorded on YouTube and opens in a new tab.
+  onYouTube() { youtubeDialog.open(); },
   onOperation(value) { libraryOperating = value; extractDialog.setReady(!value && !busy && canSeparate()); $('audio-file').disabled = value || busy || !importReady; },
   // Imported samples go with the separation; their WAV is encoded only when stored.
   // Before separation a project holds the original alone.
@@ -749,7 +807,7 @@ async function prepareTone() {
       playlist.pause(); node.disconnect(); toneNode = null; toneReady = null;
       playbackError(new Error('Tone processor failed'));
     };
-    toneNode.connect(mixOutput.input());
+    toneNode.connect(masterInput());
   })().catch(error => { toneReady = null; throw error; });
   await toneReady;
 }
@@ -758,7 +816,7 @@ async function playlistAudio() {
   const playback = mixOutput.getPlaybackContext();
   await playback.resume();
   try { await prepareTone(); return { context: playback, output: toneNode }; }
-  catch (error) { console.error('[Stems tone]', error); return { context: playback, output: mixOutput.input() }; }
+  catch (error) { console.error('[Stems tone]', error); return { context: playback, output: masterInput() }; }
 }
 
 // Messages are toasts (ui-toast.mjs). A running task (reading, preparing, separating, saving)
@@ -850,8 +908,8 @@ function buildChannel(stem, wav, trackName = null) {
   const menu = event => contextMenu(event, [
     { label: pt('Channel rack'), icon: 'window-rack', disabled: !wav, title: editorHint, action: () => { instruments.focus(stem); moduleWindows.rack.reveal(); channelRack.open(); } },
     { label: pt('Piano roll'), icon: 'window-piano', disabled: !wav, title: editorHint, action: () => { instruments.focus(stem); moduleWindows.piano.reveal(); pianoRoll.open(); } },
-    { label: say('Channel EQ', 'EQ del canal'), icon: 'eq-window', action: () => { selectEqChannel(stem); moduleWindows.eq.reveal(); } },
-    { label: say('Channel FX', 'FX del canal'), icon: 'plugin', action: () => { selectFxChannel(stem); moduleWindows.fx.reveal(); } },
+    { label: say('Effect chain', 'Cadena de efectos'), icon: 'plugin', action: () => openChannelChain(stem) },
+    { label: say('Channel EQ', 'EQ del canal'), icon: 'eq-window', action: () => openChannelEq(stem) },
     { label: pt('Download WAV'), icon: 'download', disabled: !wav, action: () => link.click() },
     '-',
     { label: pt('Hear only this track'), icon: 'music', action: hearOnly },
@@ -863,10 +921,27 @@ function buildChannel(stem, wav, trackName = null) {
   more.dataset.scdlTooltip = pt('Track options: $1 · or right-click the track', name); more.setAttribute('aria-label', more.dataset.scdlTooltip); more.setAttribute('aria-haspopup', 'menu');
   more.onclick = menu;
   head.oncontextmenu = event => { if (!event.target.closest('input')) menu(event); };
-  head.append(enable, heading, volume.wrap, more);
-  const item = { head, enable, volume };
+  // The channel's effect chain opens in the FXs window; the badge counts its devices.
+  const chainButton = document.createElement('button'); chainButton.type = 'button'; chainButton.className = 'stem-chain-button';
+  chainButton.setAttribute('aria-pressed', 'false');
+  chainButton.onclick = event => { event.stopPropagation(); toggleChannelChain(stem); };
+  // FX above ⋮, in one narrow column, so the name keeps its room.
+  const actions = document.createElement('div'); actions.className = 'stem-actions'; actions.append(chainButton, more);
+  head.append(enable, heading, volume.wrap, actions);
+  const item = { head, enable, volume, chainButton };
+  // Headers can be built while the playlist itself is still mounting.
+  chainButton.textContent = 'FX'; queueMicrotask(() => renderChainButton(stem, item));
   channels.set(stem, item);
   return item;
+}
+function renderChainButton(stem, item) {
+  const devices = playlist.track(stem) ? playlist.trackChain(stem) : [], on = devices.filter(device => device.on);
+  const label = `${say('Effect chain', 'Cadena de efectos')}: ${devices.length ? on.map(device => DEVICE_LABEL(device.type)).join(' → ') || say('all off', 'todo apagado') : say('empty', 'vacía')}`;
+  item.chainButton.textContent = 'FX';
+  if (devices.length) { const badge = document.createElement('span'); badge.className = 'stem-chain-count'; badge.textContent = String(devices.length); item.chainButton.append(badge); }
+  item.chainButton.classList.toggle('has-devices', on.length > 0);
+  item.chainButton.dataset.scdlTooltip = label; item.chainButton.setAttribute('aria-label', label);
+  item.chainButton.setAttribute('aria-pressed', String(isChainShown(stem)));
 }
 // Every audio track uses this header, in empty projects too, so tracks look alike.
 function channelForTrack(track, source) {
@@ -895,12 +970,16 @@ function startSession(saved = null, samples = [], keep = false) {
   // The stem mix lives in `states` (as before the playlist); the arrangement adds clips.
   const tracks = saved?.states && [...STEMS.map((stem, i) => ({ stem, gain: saved.states[i]?.gain, mute: saved.states[i]?.muted === true })),
     ...(saved.original ? [{ stem: 'original', gain: saved.original.gain, mute: saved.original.muted === true }] : [])];
-  playlist.setSession({ sources, saved: saved && { ...saved.playlist, tracks }, samples, keep });
+  // Projects from before the master chain kept a fixed master FX bank (`fx`): its active
+  // effects become devices, in the bank's order.
+  const masterChain = saved?.playlist?.masterChain ?? (saved?.fx ? legacyChain(saved.fx, null,
+    (saved.playlist?.automation || []).filter(clip => clip?.target?.track === 'master' && clip.target.param?.startsWith('fx.')).map(clip => clip.target.param.slice(3))) : undefined);
+  playlist.setSession({ sources, saved: saved && { ...saved.playlist, tracks, masterChain }, samples, keep });
   $('original-waveform').hidden = true; zoomTools.hidden = true;
   renderChannels();
 }
-// Imported samples are stored once per buffer; the playlist limits them to five minutes.
-const MAX_SAMPLE_SECONDS = 5 * 60 + .01, sampleWavs = new WeakMap();
+// Imported samples are stored once per buffer; the playlist limits them to 20 minutes.
+const MAX_SAMPLE_SECONDS = 20 * 60 + .01, sampleWavs = new WeakMap();
 const sampleWav = buffer => { if (!sampleWavs.has(buffer)) sampleWavs.set(buffer, wavOf(buffer)); return sampleWavs.get(buffer); };
 const wavOf = buffer => new Blob([encodeWav([buffer.getChannelData(0), buffer.getChannelData(Math.min(1, buffer.numberOfChannels - 1))], buffer.sampleRate)], { type: 'audio/wav' });
 // Before separation the playlist holds the source audio alone.
@@ -909,7 +988,7 @@ function showOriginal(keep = false) {
   startSession(null, [], keep); syncLoop();
 }
 function disposeResults() {
-  effectsUI.cancelFreeze(); mixOutput.restoreEffects(null); effectsUI.reset();
+  mixOutput.restoreEffects(null);
   mixOutput.setEqualizer(null); equalizerUI.reset();
   playlist.pause(); instruments.restore({ instruments: {}, patterns: [] });
   for (const item of channels.values()) item.head.remove();
@@ -918,9 +997,10 @@ function disposeResults() {
   urls.forEach(url => URL.revokeObjectURL(url)); urls = [];
   for (const view of waveforms) if (!$('original-waveform').contains(view.element)) view.dispose();
 }
-// Master FXs, EQ, speed and Keep Tone of a saved project (defaults without one).
+// Master EQ, speed and Keep Tone of a saved project (defaults without one). The master
+// effects are the playlist's master chain.
 function applySettings(saved) {
-  mixOutput.restoreEffects(saved?.fx); effectsUI.reset();
+  mixOutput.restoreEffects(null);
   mixOutput.setEqualizer(globalThis.SCParametricEQ.normalize(saved?.eq)); equalizerUI.reset();
   rate = Number.isFinite(saved?.rate) ? Math.max(.1, Math.min(3, saved.rate)) : 1;
   keepTone = !!saved?.keepTone;
@@ -1025,7 +1105,7 @@ async function separate(options) {
           const name = `${text(stem)} · ${target.name}`;
           return { name, track: name, color: CHANNEL_COLORS[stem], buffer: audioBuffer(output) };
         });
-      try { if (!playlist.addStemTracks({ clip: target.id, sample: target.library ? target.asset : null, track: target.track, at: target.at,
+      try { if (!playlist.addStemTracks({ clip: target.id, sample: target.library ? target.asset : null, track: target.track, at: target.at, region: target.region,
         stems, group: options.group, muteSource: options.when === 'mute', removeSource: options.when === 'delete' })) throw new Error(say('The stems could not fit in the playlist.', 'Los stems no entran en la playlist.')); }
       catch (error) { error.localized = true; throw error; }
       extractDialog.close();
@@ -1102,8 +1182,9 @@ animate();
 window.addEventListener('pagehide', () => {
   outputMonitor.dispose();
   playlist.dispose();
-  effectsUI.dispose(); equalizerUI.dispose(); recorderUI.dispose(); mixOutput.dispose();
-  for (const bus of auditionBuses.values()) { bus.fx.dispose(); bus.graph.dispose(); }
+  equalizerUI.dispose(); recorderUI.dispose(); mixOutput.dispose();
+  for (const bus of auditionBuses.values()) bus.chain.dispose();
+  chainEditor.dispose();
   auditionBuses.clear();
   cancelAnimationFrame(animationFrame);
   for (const view of waveforms) view.dispose();

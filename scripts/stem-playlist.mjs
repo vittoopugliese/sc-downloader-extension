@@ -13,6 +13,7 @@ import { mountActionDialog } from './stem-action-dialog.mjs';
 import { normalizationGain } from './stem-clip-processing.mjs';
 import { AUTOMATION_PARAMETERS, newAutomationClip } from './stem-automation.mjs';
 import { mountAutomationClip } from './stem-automation-ui.mjs';
+import { chainValue, legacyChain, normalizeChain } from './stem-device-chain.mjs';
 
 const MIN_ZOOM = 8, MAX_ZOOM = 600;
 // The workspace header's stem palette; user tracks continue in warm tints.
@@ -121,7 +122,7 @@ export function contextMenu(event, items) {
 // the host: their Duplicate/Delete go through `onPatternAction(action, assetId)`.
 // `onSeparate(clip)` adds "Extract stems…" to the menu of every audio clip; the host
 // separates it and hands the result back with `addStemTracks`.
-export function mountPlaylist({ container, windows = [], windowHome = null, toolbarHost = container, inspectorHost = container, libraryHost = null, toolbarStart = [], toolbarEnd = [], tempoControls = [], inspectorControls = [], playButton = true, onPatternAction, audio, masterEq, masterFx, masterEffects, channel, onChange, onTransport, onViewChange, onLoopChange, onSelect, onRackSample, onSeparate, getUsedSampleIds }) {
+export function mountPlaylist({ container, windows = [], windowHome = null, toolbarHost = container, inspectorHost = container, libraryHost = null, toolbarStart = [], toolbarEnd = [], tempoControls = [], inspectorControls = [], playButton = true, onPatternAction, audio, masterEq, masterEffects, channel, onChange, onTransport, onViewChange, onLoopChange, onSelect, onRackSample, onSeparate, getUsedSampleIds, keyHosts = [] }) {
   const es = document.documentElement.lang === 'es', t = (en, spanish) => es ? spanish : en;
   let state = emptyArrangement(), assets = new Map(), selected = null, extra = new Set(), zoom = 48, viewBpm = 120, snap = .5;
   let history = [], future = [], position = 0, ownContext, engine = null, engineIO = null, exporting = null;
@@ -260,7 +261,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     if (bpm === state.bpm) return;
     const before = copy(), factor = state.bpm / bpm;
     try { retimeClips(state, bpm, isPattern, { moveAudio: !keepTime }); validateArrangement(state, assets); }
-    catch { state = before; report(t('That tempo exceeds the 5-minute arrangement or 0.25–4× clip speed limit.', 'Ese tempo supera el límite de 5 minutos del arreglo o de velocidad de los clips (0,25–4×).')); draw(); return; }
+    catch { state = before; report(t('That tempo exceeds the 20-minute arrangement or 0.25–4× clip speed limit.', 'Ese tempo supera el límite de 20 minutos del arreglo o de velocidad de los clips (0,25–4×).')); draw(); return; }
     if (!tempoUndo || history.at(-1) !== tempoUndo) {
       history.push(before); if (history.length > 50) history.shift(); future = []; pruneGraveyard(); tempoUndo = history.at(-1);
     }
@@ -636,10 +637,22 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     ]);
   }
   // What the host needs to separate a clip: the audio the clip plays, in source seconds.
+  // A clip to separate. When the ruler's loop covers only part of it, only that part is
+  // separated (long songs: mark the loop, then Extract stems), and the stems land there.
   function separable(clip) {
     const asset = assets.get(clip.asset), track = trackOf(clip.track);
-    return { id: clip.id, name: asset.name, asset: asset.id, session: !!asset.session, stem: track?.stem || null, track: clip.track,
+    const target = { id: clip.id, name: asset.name, asset: asset.id, session: !!asset.session, stem: track?.stem || null, track: clip.track,
       buffer: asset.buffer, from: Math.min(clip.in, clip.out), to: Math.max(clip.in, clip.out) };
+    const end = clip.at + clipDuration(clip), rate = clipRate(clip);
+    if (loopRange && !clip.reverse && !isPattern(clip) && loopRange.start < end - 1e-3 && loopRange.end > clip.at + 1e-3 &&
+        (loopRange.start > clip.at + 1e-3 || loopRange.end < end - 1e-3)) {
+      const a = Math.max(loopRange.start, clip.at), b = Math.min(loopRange.end, end);
+      target.from = clip.in + (a - clip.at) * rate; target.to = clip.in + (b - clip.at) * rate;
+      target.region = { at: a, length: target.to - target.from };
+      const time = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
+      target.name = `${asset.name} · ${time(a)}–${time(b)}`;
+    }
+    return target;
   }
   function uniqueName(name) {
     const base = name.replace(/ \(\d+\)$/, ''), names = new Set([...assets.values()].map(asset => asset.name));
@@ -703,7 +716,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     if (!lane && state.tracks.length >= LIMITS.tracks) { report(t('No room for an automation lane (16 channels maximum).', 'No hay lugar para un carril de automatización (máximo 16 canales).')); return false; }
     const parameterName = target.param === 'gain' ? t('Volume', 'Volumen') : target.param === 'pitch' ? 'Pitch' : spec.label;
     const label = name || `${targetTrack?.name || 'Master'} · ${parameterName}`;
-    const baseline = value ?? (target.param === 'gain' ? targetTrack.gain : target.param === 'pitch' ? spec.default : (target.track === 'master' ? masterFx?.() : targetTrack.fx)?.[target.param.slice(3)]) ?? spec.default;
+    const baseline = value ?? (target.param === 'gain' ? targetTrack.gain : target.param === 'pitch' ? spec.default : chainValue(target.track === 'master' ? state.masterChain : targetTrack.chain, target.param.slice(3))) ?? spec.default;
     const done = commit(() => {
       const track = lane || { id: uid(), kind: 'automation', name: label.slice(0, 160), gain: 1, mute: false, solo: false, color: '#6fc3cf' };
       if (!lane) state.tracks.push(track);
@@ -851,7 +864,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
       const rendered = await renderArrangement(snapshot, new Map(assets), cache, { signal: exporting.signal, normalize: false,
         progress: p => toast({ id: 'playlist-task', variant: 'loading', title: t('Consolidating channel…', 'Consolidando canal…'), progress: p }) });
       if (JSON.stringify(before) !== JSON.stringify(copy())) throw new Error(t('The project changed during rendering. Consolidate again to include the edits.', 'El proyecto cambió durante el render. Volvé a consolidar para incluir las ediciones.'));
-      if (rendered.duration > LIMITS.seconds) throw new Error(t('The consolidated audio including FX tails exceeds 5 minutes.', 'El audio consolidado, incluidas las colas de FX, supera los 5 minutos.'));
+      if (rendered.duration > LIMITS.seconds) throw new Error(t('The consolidated audio including FX tails exceeds 20 minutes.', 'El audio consolidado, incluidas las colas de FX, supera los 20 minutos.'));
       const asset = { id: uid(), name: `${track.name} (${t('consolidated', 'consolidado')})`.slice(0, 160), buffer: rendered, version: 0 };
       const next = new Map(assets); next.set(asset.id, asset); checkBudget(next);
       return mutateAssets(() => {
@@ -939,7 +952,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     // Preview audio held by the sample browser counts too.
     let bytes = sampleBrowser?.reservedBytes() || 0;
     for (const asset of next.values()) bytes += asset.buffer.length * asset.buffer.numberOfChannels * 4;
-    if (bytes > LIMITS.pcmBytes || next.size > 64) throw new Error(t('Sample library limit: 256 MiB / 64 samples.', 'Límite de biblioteca: 256 MiB / 64 samples.'));
+    if (bytes > LIMITS.pcmBytes || next.size > 64) throw new Error(t('Sample library limit: 768 MiB / 64 samples.', 'Límite de biblioteca: 768 MiB / 64 samples.'));
   }
   const firstUserTrack = () => state.tracks.find(track => !track.stem && track.kind !== 'automation')?.id || state.tracks.find(track => track.kind !== 'automation')?.id;
   // The one importer for the file picker, external drops and the sample browser. Items are
@@ -956,10 +969,10 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
         const source = item instanceof Blob ? { file: item } : await item.read();
         let buffer = source.buffer;
         if (!buffer) {
-          if (source.file.size > 64 * 1024 * 1024) throw new Error(t('Each file must be smaller than 64 MiB.', 'Cada archivo debe pesar menos de 64 MiB.'));
+          if (source.file.size > 256 * 1024 * 1024) throw new Error(t('Each file must be smaller than 256 MiB.', 'Cada archivo debe pesar menos de 256 MiB.'));
           buffer = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await source.file.arrayBuffer());
         }
-        if (buffer.duration > LIMITS.seconds || buffer.numberOfChannels > 2) throw new Error(t('Use mono/stereo samples up to 5 minutes.', 'Usá samples mono/estéreo de hasta 5 minutos.'));
+        if (buffer.duration > LIMITS.seconds || buffer.numberOfChannels > 2) throw new Error(t('Use mono/stereo samples up to 20 minutes.', 'Usá samples mono/estéreo de hasta 20 minutos.'));
         const asset = { id: uid(), name: String(item.name || source.file?.name || 'Sample').slice(0, 160), buffer, version: 0 }; next.set(asset.id, asset); additions.push(asset); checkBudget(next);
       }
       const previous = assets;
@@ -1077,6 +1090,26 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
       updateAutomationView(view, clip); retained.add(clip.id);
     }
     for (const [id, view] of automationViews) if (!retained.has(id)) { view.editor.dispose(); view.element.remove(); automationViews.delete(id); }
+  }
+  // Before device chains a channel had one EQ (`eq`) and one Player Tools FX bank (`fx`).
+  // Both become devices; automation of an effect keeps a device to drive.
+  function migrateChains(target) {
+    for (const track of target.tracks) {
+      if (track.kind === 'automation') { delete track.eq; delete track.fx; continue; }
+      if (!Array.isArray(track.chain)) {
+        const automated = (target.automation || []).filter(clip => clip.target?.track === track.id && clip.target.param?.startsWith('fx.')).map(clip => clip.target.param.slice(3));
+        track.chain = track.eq || track.fx || automated.length ? legacyChain(track.fx, track.eq, automated) : [];
+      }
+      track.chain = normalizeChain(track.chain);
+      delete track.eq; delete track.fx;
+    }
+    target.masterChain = normalizeChain(target.masterChain);
+  }
+  // Who owns a chain: 'master', or a channel by ID or stem. Automation lanes own none.
+  function chainOwner(target, key) {
+    if (key === 'master') return { get: () => target.masterChain || [], set: chain => { target.masterChain = chain; } };
+    const track = target.tracks.find(item => item.id === key || item.stem === key);
+    return track && track.kind !== 'automation' ? { track, get: () => track.chain || [], set: chain => { track.chain = chain; } } : null;
   }
   function userHead(track, index) {
     const head = node('div', 'pl-track-head');
@@ -1339,7 +1372,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
       report(t('The copied samples or tracks are no longer available here.', 'Los samples o pistas copiados ya no están disponibles acá.')); return;
     }
     const end = at + selection.end - selection.start;
-    if (end > LIMITS.seconds + 1e-6) { report(t('The selection exceeds 5 minutes.', 'La selección supera los 5 minutos.')); return; }
+    if (end > LIMITS.seconds + 1e-6) { report(t('The selection exceeds 20 minutes.', 'La selección supera los 20 minutos.')); return; }
     const previousRange = timeSelection, previousSelected = selected, previousExtra = new Set(extra);
     if (!commit(() => {
       const clips = selection.clips.map(c => ({ ...c, id: uid(), track: mapTrack(c.track), at: at + c.at - selection.start }));
@@ -1490,7 +1523,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     if (exporting) return;
     exporting = new AbortController(); exportButton.disabled = true;
     try {
-      const rendered = await renderArrangement(structuredClone(playbackState()), new Map(assets), cache, { signal: exporting.signal, masterEq: structuredClone(masterEq?.() ?? null), masterFx: structuredClone(masterFx?.() ?? null),
+      const rendered = await renderArrangement(structuredClone(playbackState()), new Map(assets), cache, { signal: exporting.signal, masterEq: structuredClone(masterEq?.() ?? null),
         progress: p => toast({ id: 'playlist-task', variant: 'loading', title: `${t('Rendering WAV', 'Renderizando WAV')} ${Math.round(p * 100)}%`, progress: p }) });
       const blob = new Blob([encodeWav([rendered.getChannelData(0), rendered.getChannelData(1)], rendered.sampleRate)], { type: 'audio/wav' });
       const url = URL.createObjectURL(blob), link = node('a'); link.href = url; link.download = 'playlist.wav'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1529,19 +1562,23 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
       const users = [...restoredUsers, ...userTracks.filter(track => !restoredUsers.some(saved => saved.id === track.id) && (!restoredUsers.length || userClips.some(clip => clip.track === track.id)))];
       return { version: 1, bpm: restore && Number.isFinite(saved?.bpm) ? saved.bpm : state.bpm, tracks: [...tracks, ...users], clips: [...clips, ...userClips],
         automation: restore && Array.isArray(saved?.automation) ? structuredClone(saved.automation) : [],
+        masterChain: restore && Array.isArray(saved?.masterChain) ? structuredClone(saved.masterChain) : keep ? structuredClone(state.masterChain || []) : [],
         deletedSources: [...(saved?.deletedSources || [])], removedTracks: [...(saved?.removedTracks || [])] };
     };
     let candidate = build(!!saved);
     // A saved track may name a sample that is not in this session.
     for (const track of candidate.tracks) if (track.source && !next.has(track.source)) delete track.source;
-    // Stem channels get their saved EQ back; user tracks carry theirs.
-    if (saved?.trackEq && typeof saved.trackEq === 'object') for (const track of candidate.tracks) {
-      const eq = saved.trackEq[track.id];
-      if (track.stem && eq && typeof eq === 'object' && Array.isArray(eq.bands)) track.eq = structuredClone(eq);
+    // Stem channels get their saved device chain back; user tracks carry theirs.
+    // Projects from before the chain stored one EQ and one FX bank per channel.
+    for (const track of candidate.tracks) {
+      if (track.stem && Array.isArray(saved?.trackChain?.[track.id])) track.chain = structuredClone(saved.trackChain[track.id]);
+      if (track.stem && !track.chain) {
+        const eq = saved?.trackEq?.[track.id], fx = saved?.trackFx?.[track.id];
+        if (eq && typeof eq === 'object' && Array.isArray(eq.bands)) track.eq = structuredClone(eq);
+        if (fx && typeof fx === 'object') track.fx = structuredClone(fx);
+      }
     }
-    if (saved?.trackFx && typeof saved.trackFx === 'object') for (const track of candidate.tracks) {
-      if (track.stem && saved.trackFx[track.id] && typeof saved.trackFx[track.id] === 'object') track.fx = structuredClone(saved.trackFx[track.id]);
-    }
+    migrateChains(candidate);
     try { validateArrangement(candidate, next); } catch { candidate = build(false); validateArrangement(candidate, next); }
     state = candidate; assets = next; assignSources(); history = []; future = []; graveyard.clear(); pick(null); drawSource = clipboard = activeTrack = null; liveBefore = null; position = marker = loopRange?.start ?? 0;
     changed(); draw(); requestAnimationFrame(fit);
@@ -1556,7 +1593,8 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
   // Keys reach the playlist while it is the last place the user worked in, even when the
   // focused element went away (a deleted clip, a closed menu): focus then sits on <body>.
   let owned = false;
-  const keyRoots = [container, toolbar, inspector, library].filter((root, i, roots) => !roots.some((other, j) => i !== j && other.contains(root)));
+  // `keyHosts`: host panels that act on the arrangement too (the channel effect chain).
+  const keyRoots = [container, toolbar, inspector, library, ...keyHosts].filter((root, i, roots) => !roots.some((other, j) => i !== j && other.contains(root)));
   const owns = target => keyRoots.some(root => root.contains(target));
   const claim = event => {
     const target = event.target;
@@ -1651,30 +1689,40 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     },
     duration: () => arrangementEnd(state),
     trackSource,
-    trackFx: key => structuredClone(state.tracks.find(track => track.id === key || track.stem === key)?.fx ?? null),
-    setTrackFx(key, settings) {
-      const track = state.tracks.find(item => item.id === key || item.stem === key);
-      if (!track || JSON.stringify(track.fx || null) === JSON.stringify(settings || null)) return false;
-      return commit(() => { track.fx = structuredClone(settings); });
+    // A channel's device chain (scripts/stem-device-chain.mjs), in processing order.
+    // `key` 'master' is the master's chain.
+    trackChain: key => normalizeChain(chainOwner(state, key)?.get()),
+    // Structural edits (add, remove, move, on/off) are one undo step each. `live` applies a
+    // control while it is dragged; the release commits it as one step.
+    setTrackChain(key, chain, { live = false } = {}) {
+      const owner = chainOwner(state, key);
+      if (!owner) return false;
+      const next = normalizeChain(chain);
+      if (!live && !liveBefore && JSON.stringify(normalizeChain(owner.get())) === JSON.stringify(next)) return false;
+      const id = owner.track?.id ?? 'master', apply = current => chainOwner(current, id).set(next);
+      if (live) { edit(apply, { live: true }); return true; }
+      return edit(apply);
     },
-    trackEffects(key) { const track = state.tracks.find(item => item.id === key || item.stem === key); return track ? engine?.trackEffects(track.id) || null : null; },
-    // Per-channel EQ, like a mixer insert. Edits apply at once and reach onChange for saving.
-    trackEq: key => structuredClone(state.tracks.find(track => track.id === key || track.stem === key)?.eq ?? null),
-    setTrackEq(key, eq) {
-      const track = state.tracks.find(item => item.id === key || item.stem === key);
-      if (!track) return false;
-      track.eq = structuredClone(eq); engine?.mix(state); onChange?.();
+    // The EQ of one EQ device, applied at once like a dragged control; onChange saves it.
+    setDeviceEq(key, deviceId, eq) {
+      const device = chainOwner(state, key)?.get().find(item => item.id === deviceId && item.type === 'eq');
+      if (!device) return false;
+      device.params = { ...device.params, eq: structuredClone(eq) }; engine?.mix(state); onChange?.();
       return true;
     },
+    trackMeter(key, deviceId) { const track = state.tracks.find(item => item.id === key || item.stem === key); return track ? engine?.trackMeter(track.id, deviceId) ?? null : null; },
+    // A device's momentary action on the playing channel (Echo's freeze).
+    deviceAction(key, deviceId, action, on) { const track = state.tracks.find(item => item.id === key || item.stem === key); return track ? engine?.trackAction(track.id, deviceId, action, on) ?? false : false; },
+    deviceFrozen(key, deviceId) { const track = state.tracks.find(item => item.id === key || item.stem === key); return track ? engine?.trackFrozen(track.id, deviceId) ?? false : false; },
     // The track's insert on the playlist context, for its instruments (PAT preview).
     async trackAudio(key) {
       const track = state.tracks.find(item => item.id === key || item.stem === key);
       await connect(); engine.mix(state);
       return { context: engineIO.context, output: track ? engine.trackInput(track.id) : engineIO.output };
     },
-    trackGraph(key) {
+    trackGraph(key, deviceId = null) {
       const track = state.tracks.find(item => item.id === key || item.stem === key);
-      return track ? engine?.trackGraph(track.id) || null : null;
+      return track ? engine?.trackGraph(track.id, deviceId) || null : null;
     },
     // The toolbar button of a window ('browser' or a host window id).
     windowButton: id => windowButtons.get(id),
@@ -1726,8 +1774,8 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     // Channel mix is saved by the host; the arrangement saves tempo and clips.
     // Imported samples are listed by ID and name; the host stores their audio (`samples()`).
     snapshot: () => ({ bpm: state.bpm,
-      trackEq: Object.fromEntries(state.tracks.filter(track => track.stem && track.eq).map(track => [track.id, structuredClone(track.eq)])),
-      trackFx: Object.fromEntries(state.tracks.filter(track => track.stem && track.fx).map(track => [track.id, structuredClone(track.fx)])),
+      trackChain: Object.fromEntries(state.tracks.filter(track => track.stem && track.chain?.length).map(track => [track.id, normalizeChain(track.chain)])),
+      masterChain: normalizeChain(state.masterChain),
       automation: structuredClone(state.automation || []), deletedSources: [...(state.deletedSources || [])], removedTracks: [...(state.removedTracks || [])],
       samples: importedSamples().map(asset => ({ id: asset.id, name: asset.name, ...(asset.group ? { group: asset.group } : {}) })),
       userTracks: state.tracks.filter(track => !track.stem).map(track => structuredClone(track)),
@@ -1741,7 +1789,7 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
     // under the source track; `muteSource` mutes the separated clip and `removeSource`
     // deletes it (a library sample leaves the project too). The stems share a group color
     // in the library. One undo step.
-    addStemTracks({ clip: clipId, sample: sampleId, track: trackId, at: position = 0, stems, group = true, muteSource = true, removeSource = false }) {
+    addStemTracks({ clip: clipId, sample: sampleId, track: trackId, at: position = 0, region = null, stems, group = true, muteSource = true, removeSource = false }) {
       const sample = sampleId && assets.get(sampleId);
       const source = sample ? newClip(sample, trackOf(trackId)?.id || state.tracks[0].id, position) : state.clips.find(clip => clip.id === clipId);
       if (!source) throw new Error(t('The separated clip is no longer in the playlist.', 'El clip separado ya no está en la playlist.'));
@@ -1755,9 +1803,10 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
         const tracks = added.map((asset, index) => ({ id: uid(), name: stems[index].track.slice(0, 160), gain: 1, mute: false, solo: false, color: stems[index].color }));
         const at = group ? state.tracks.findIndex(track => track.id === source.track) + 1 : state.tracks.length;
         state.tracks.splice(at || state.tracks.length, 0, ...tracks);
-        const length = source.out - source.in;
+        const length = region ? region.length : source.out - source.in;
         added.forEach((asset, index) => {
-          state.clips.push({ ...source, id: uid(), asset: asset.id, track: tracks[index].id, in: 0, out: Math.min(length, asset.buffer.duration), mute: false });
+          state.clips.push({ ...source, id: uid(), asset: asset.id, track: tracks[index].id, in: 0, out: Math.min(length, asset.buffer.duration), mute: false,
+            ...(region ? { at: region.at, fadeIn: 0, fadeOut: 0 } : {}) });
         });
         const isSource = clip => sampleId ? clip.asset === sampleId : clip.id === clipId;
         if (removeSource) {

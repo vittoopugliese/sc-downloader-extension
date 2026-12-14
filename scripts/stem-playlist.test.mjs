@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { audibleClips, clipDuration, clipEnvelope, clipsInWindow, clipsInRange, crossfadeClips, needsStretch, resizeClips, slipClip, splitClip, stretchKey, trackAudible, transportWindows } from './stem-playlist-core.mjs';
+import { LIMITS, audibleClips, clipDuration, clipEnvelope, clipsInWindow, clipsInRange, crossfadeClips, needsStretch, resizeClips, slipClip, splitClip, stretchKey, trackAudible, transportWindows } from './stem-playlist-core.mjs';
 import { stretchChannels } from './stem-playlist-stretch.mjs';
 import createSignalsmith from './vendor/signalsmith/wasm-factory.mjs';
 
@@ -37,7 +37,7 @@ test('group stretch preserves source, pitch modes and opposite edges while respe
   assert.equal(limited[1].speed, 4);
   assert.ok(limited[0].speed < 4);
   assert.equal(resizeClips(clips, -100, { edge: 'left', stretch: true })[0].at, 0);
-  const end = resizeClips([clip(298, 1), clip(5, 2)], 100, { edge: 'right', stretch: true });
+  const end = resizeClips([clip(LIMITS.seconds - 2, 1), clip(5, 2)], 100, { edge: 'right', stretch: true });
   assert.deepEqual(end.map(c => clipDuration(c)), [2, 3]);
   const pattern = resizeClips([clip(1, 2)], 5, { edge: 'right', assets: new Map([['a', { loop: true, buffer: { duration: 2 } }]]) });
   assert.equal(pattern[0].out, 7, 'Pattern edges repeat beyond their source length');

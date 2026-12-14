@@ -1,0 +1,83 @@
+/* Channel effect chain (scripts/stem-chain-ui.mjs), inside the FXs window in place of the
+   master rack. Devices sit left to right in processing order; each carries its family's
+   accent (--device-color). */
+.fx-chain-host{display:contents}
+.fx-target{display:flex;align-items:center;gap:6px;margin:0 0 8px;font:600 10px system-ui,sans-serif;letter-spacing:.4px;text-transform:uppercase;color:#a9a39c}
+.fx-target select{height:24px;min-width:0;width:min(180px,100%);padding:0 6px;border:1px solid #4a3f35;border-radius:5px;background:#1d1d1d;color:#eee;font:600 11px system-ui,sans-serif;text-transform:none;letter-spacing:0}
+.chain-strip{min-width:0;max-width:100%;color:#eee}
+.chain-strip[hidden]{display:none}
+.chain-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:30px;padding:0 0 6px;border-bottom:1px solid #2a2a2a}
+.chain-swatch{width:8px;height:18px;border-radius:2px;flex-shrink:0}
+.chain-title{margin:0;font:600 12px system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chain-flow{display:flex;align-items:center;gap:3px;flex:1;min-width:0;font-size:11px;color:#9c958d;white-space:nowrap;overflow:hidden}
+.chain-flow sc-icon{width:14px;height:14px;color:#c9c2ba}
+.chain-flow-arrow{color:#5e5850}
+:where(.chain-strip) button{font:inherit;color:inherit;cursor:pointer}
+.chain-add-main{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border:1px solid #7a5135;border-radius:5px;background:#3a2415;color:#ffd2b3;font:600 11px system-ui,sans-serif}
+.chain-add-main:hover:enabled{background:#4b2d1c}
+.chain-add-main sc-icon,.chain-icon sc-icon,.chain-power sc-icon,.chain-add-slot sc-icon{width:14px;height:14px}
+.chain-icon{display:inline-grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:4px;background:transparent;color:#a9a39c}
+.chain-icon:hover{background:#ffffff14;color:#fff}
+.chain-icon.is-danger:hover{color:#ff7b7b}
+.chain-list{display:flex;align-items:stretch;gap:6px;padding:8px 0 2px;overflow-x:auto;scrollbar-width:thin}
+.chain-empty{align-self:center;margin:0 6px;max-width:340px;font-size:11px;line-height:1.4;color:#9c958d}
+.chain-device{position:relative;display:flex;flex-direction:column;flex-shrink:0;min-width:132px;border:1px solid #333;border-top:2px solid var(--device-color);border-radius:6px;background:#191919}
+.chain-device+.chain-device::before{content:'';position:absolute;left:-6px;top:50%;width:6px;height:1px;background:#4a4a4a}
+.chain-device.is-off{opacity:.5}
+.chain-device.is-off .chain-device-body{filter:grayscale(1)}
+.chain-device.is-dragging{opacity:.35}
+.chain-device.drop-before{box-shadow:-3px 0 0 #ff8a4c}
+.chain-device.drop-after{box-shadow:3px 0 0 #ff8a4c}
+.chain-device-head{display:flex;align-items:center;gap:4px;height:26px;padding:0 3px 0 4px;background:linear-gradient(90deg,color-mix(in srgb,var(--device-color) 22%,#1d1d1d),#1d1d1d 75%);cursor:grab;user-select:none}
+.chain-device-head:active{cursor:grabbing}
+.chain-device-head:focus-visible{outline:2px solid var(--device-color);outline-offset:-2px}
+.chain-power{display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:#777}
+.chain-power[aria-pressed=true]{color:var(--device-color)}
+.chain-power:hover{background:#ffffff14}
+.chain-device-name{display:flex;align-items:center;gap:5px;flex:1;min-width:0;font:600 11px system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chain-device-name sc-icon.chain-type-icon{width:14px;height:14px;color:var(--device-color)}
+.chain-order{min-width:14px;font:9px ui-monospace,monospace;color:#7d7770;text-align:center}
+/* Controls fill two rows and grow sideways, like a device rack. */
+.chain-device-body{display:flex;flex-direction:column;gap:6px;padding:6px 6px 7px}
+.chain-controls{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);gap:6px 4px;align-items:center;justify-items:center}
+/* Device charts (scripts/stem-device-charts.mjs): what the device does, dragged to edit.
+   The limiter's is Fruity Limiter's display (scripts/stem-limiter-display.mjs). */
+.device-chart,.limiter-display{position:relative;min-width:200px;border:1px solid #26343a;border-radius:4px;overflow:hidden;background:#0d1214;box-shadow:inset 0 0 0 1px #000;touch-action:none}
+.device-chart{height:64px}
+.limiter-display{height:104px;min-width:300px;border-color:#4a565c}
+.device-chart canvas,.limiter-display canvas{position:absolute;inset:0;display:block}
+/* Titled sections, two per row, like Fruity Limiter's LOUDNESS and ENVELOPE. */
+.chain-controls.is-grouped{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:repeat(2,auto);gap:5px 0;justify-items:stretch}
+.chain-group{display:grid;gap:3px;padding:0 5px}
+.chain-group:nth-child(even){border-left:1px solid #2f2f2f}
+.chain-group-title{padding:1px 0;border-radius:2px;background:#262b2e;font:700 8px system-ui,sans-serif;letter-spacing:1.2px;text-transform:uppercase;text-align:center;color:#b9c6cb}
+.chain-group-row{display:flex;justify-content:center;align-items:center;gap:4px}
+.chain-action{grid-row:1/-1;align-self:center;min-height:30px;max-width:72px;padding:3px 6px;border:1px solid #4a4a4a;border-radius:4px;background:#222;font:600 9px/1.2 system-ui,sans-serif;color:#ccc}
+.chain-action[aria-pressed=true]{border-color:#ffd166;background:#4a3b12;color:#fff}
+.chain-tool{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid #3e3e3e;border-radius:5px;background:#202020;font:600 11px system-ui,sans-serif;color:#ccc}
+.chain-tool:hover:enabled{border-color:#7a5135;color:#fff}
+.chain-tool sc-icon{width:13px;height:13px}
+.chain-tool[aria-pressed=true]{border-color:#e79655;background:#61391e;color:#ffd2b3}
+.chain-tool:disabled{opacity:.4;cursor:default}
+.chain-knob.ui-knob{min-width:44px;gap:2px}
+.chain-knob .ui-knob-label{max-width:48px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:8px;letter-spacing:.5px}
+.chain-knob .ui-knob-value{font-size:9px}
+.chain-knob button.ui-knob-dial::after{background:var(--device-color)}
+.chain-knob button.ui-knob-dial:hover:enabled{border-color:var(--device-color)}
+.chain-toggle{height:20px;min-width:44px;padding:0 6px;border:1px solid #4a4a4a;border-radius:4px;background:#222;font:600 9px system-ui,sans-serif;letter-spacing:.5px;text-transform:uppercase;color:#aaa}
+.chain-toggle[aria-pressed=true]{border-color:var(--device-color);background:color-mix(in srgb,var(--device-color) 25%,#1b1b1b);color:#fff}
+.chain-select{display:grid;gap:2px;justify-items:center;font:8px ui-monospace,monospace;letter-spacing:.5px;text-transform:uppercase;color:#c2b9b0}
+.chain-select select{height:20px;max-width:70px;padding:0 3px;border:1px solid #4a4a4a;border-radius:4px;background:#222;color:#eee;font:10px system-ui,sans-serif}
+.chain-eq-edit{height:22px;width:100%;border:1px solid #2f5a70;border-radius:4px;background:#173040;color:#bfe7fb;font:600 10px system-ui,sans-serif}
+.chain-eq-edit:hover{background:#1d3e52}
+.chain-add-slot{align-self:center;display:grid;place-items:center;flex-shrink:0;width:34px;height:34px;padding:0;border:1px dashed #5a4a3d;border-radius:6px;background:transparent;color:#ff9955}
+.chain-add-slot:hover:enabled{background:#ff99551a}
+.chain-add-slot:disabled,.chain-add-main:disabled{opacity:.4;cursor:default}
+/* Channel header button: "FX" with a device count. */
+.pl-ui .pl-track-head.stem .stem-actions{display:flex;flex-direction:column;gap:2px;flex-shrink:0}
+.pl-ui .pl-track-head.stem .stem-actions .stem-more{height:16px}
+.pl-ui .pl-track-head.stem .stem-chain-button{position:relative;flex-shrink:0;width:22px;height:16px;min-height:0;padding:0;border:1px solid #3d3d3d;border-radius:4px;background:#252525;color:#8e8882;font:700 9px system-ui,sans-serif;letter-spacing:.5px}
+.pl-ui .pl-track-head.stem .stem-chain-button.has-devices{border-color:#8a5a37;color:#ffb27f}
+.pl-ui .pl-track-head.stem .stem-chain-button[aria-pressed=true]{border-color:#ff8a4c;background:#4b2d1c;color:#fff}
+.pl-ui .pl-track-head.stem .stem-chain-button:hover{border-color:#ff8a4c}
+.stem-chain-count{position:absolute;top:-5px;right:-7px;min-width:13px;height:13px;padding:0 2px;border-radius:7px;background:#ff8a4c;color:#1b110b;font:700 8px/13px system-ui,sans-serif;text-align:center}

@@ -53,14 +53,16 @@ const { chromium } = require('playwright');
     }
     const flat = await trebleRatio();
     assert.ok(flat > .7, `Flat mix keeps the treble: ${flat}`);
-    // The track menu opens the EQ on that channel.
+    // The track menu adds an EQ device to that channel's chain and opens the EQ on it.
     await page.locator('.pl-stem-head[data-stem=drums] .stem-more').click();
     await page.getByRole('menuitem', { name: 'Channel EQ' }).click();
     const eq = page.locator('#scdl-parametric-eq'), target = eq.getByLabel('EQ channel');
     assert.equal(await eq.isVisible(), true);
-    assert.equal(await target.inputValue(), 'drums');
-    assert.match(await eq.locator('.tool-section-title').textContent(), /Parametric EQ · /);
-    assert.deepEqual(await target.locator('option').allTextContents().then(list => list.length), 7, 'Master, five stems and the empty user track');
+    const drumsEq = await target.inputValue();
+    assert.match(drumsEq, /^drums\|/);
+    assert.match(await eq.locator('.tool-section-title').textContent(), /Parametric EQ · Drums · EQ/);
+    assert.deepEqual(await target.locator('option').allTextContents(), ['Master', 'Drums · EQ'], 'Master, then every EQ device of every chain');
+    assert.equal(await page.locator('.chain-strip .chain-device[data-type=eq]').count(), 0, 'The chain editor stays closed');
     // A low-pass on the drums channel only.
     const stage = await eq.locator('.peq-stage').boundingBox();
     await eq.locator('.peq-canvas').dblclick({ position: { x: stage.width - 15, y: 70 } });
@@ -72,7 +74,7 @@ const { chromium } = require('playwright');
     await target.selectOption('master');
     assert.equal(await eq.locator('.peq-point').count(), 0, 'The master EQ is untouched');
     assert.match(await eq.locator('.tool-section-title').textContent(), /Master$/);
-    await target.selectOption('drums');
+    await target.selectOption(drumsEq);
     assert.equal(await eq.locator('.peq-point').count(), 1, 'The channel keeps its band');
     // The export applies the channel insert.
     const filtered = await trebleRatio();

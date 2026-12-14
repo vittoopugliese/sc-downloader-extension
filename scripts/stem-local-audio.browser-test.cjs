@@ -97,7 +97,7 @@ async function reopenExtract(page) {
     assert.equal(await page.locator('#stem-presets').evaluate(node => node.value), id);
     assert.equal(await page.locator('.pl-stem-head').count(), 5, 'The separation stays loaded');
     await page.reload();
-    await page.waitForFunction(() => document.querySelectorAll('#stem-presets-menu .row-menu-row').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('#stem-presets-menu .row-menu-row:not(.row-menu-new)').length === 1);
     await page.locator('#stem-presets').click(); await page.locator(`#stem-presets-menu .row-menu-row[data-id="${id}"] .row-menu-load`).click(); await page.locator('.pl-stem-head').first().waitFor();
     assert.equal(await page.evaluate(() => inferences), 0);
     assert.equal(await page.locator('#stem-rate').inputValue(), '0.5');

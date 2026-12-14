@@ -132,6 +132,23 @@
       .catch(() => chrome.runtime.sendMessage({ type: "SET_POPUP_START_VIEW", view: null }).catch(() => {}));
   });
 
+  // "Empty project from a YouTube loop" in the Stem Extractor opens the video with
+  // #seib-stems: the panel opens by itself, ready to mark A–B and press Stems. The panel
+  // mounts once YouTube renders its button row, so the request repeats until it is open.
+  function openForStems() {
+    if (location.hash !== "#seib-stems") return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    let tries = 0;
+    const timer = setInterval(() => {
+      if (document.documentElement.getAttribute("data-scdl-tempo-panel-open") === "true" || ++tries > 40) {
+        clearInterval(timer);
+        return;
+      }
+      document.dispatchEvent(new CustomEvent("scdl:open-player-tools-panel"));
+    }, 750);
+  }
+  openForStems();
+
   chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     if (request?.type !== "OPEN_PLAYER_TOOLS_PANEL") return false;
     document.dispatchEvent(new CustomEvent("scdl:open-player-tools-panel"));

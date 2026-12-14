@@ -5,7 +5,7 @@
   "description": "SoundCloud downloader browser extension",
   "scripts": {
     "vendor:stems": "node scripts/vendor-stem-runtime.cjs",
-    "test:stems": "node --test scripts/stems.test.mjs scripts/stem-playlist.test.mjs scripts/stem-automation.test.mjs",
+    "test:stems": "node --test scripts/stems.test.mjs scripts/stem-playlist.test.mjs scripts/stem-automation.test.mjs scripts/stem-device-chain.test.mjs scripts/stem-youtube.test.mjs",
     "test:e2e:stem-editor-upgrade": "node scripts/stem-channel-fx.browser-test.cjs && node scripts/stem-automation.browser-test.cjs && node scripts/stem-presets-sparse.browser-test.cjs && node scripts/stem-editor-upgrade.browser-test.cjs",
     "test:e2e:stems-ui": "node scripts/stems-ui.browser-test.cjs",
     "test:e2e:workspace": "node scripts/stem-workspace.browser-test.cjs",
@@ -25,6 +25,7 @@
     "test:e2e:module-windows": "node scripts/stem-module-window.browser-test.cjs",
     "test:e2e:channel-eq": "node scripts/stem-channel-eq.browser-test.cjs",
     "test:e2e:stem-fx": "node scripts/stem-effects.browser-test.cjs",
+    "test:e2e:import-sources": "node scripts/stem-import-sources.browser-test.cjs",
     "test:contact-content": "node scripts/verify-contact-content.js && node scripts/verify-contact-content-runtime.js",
     "test:contact-content:browser": "node scripts/verify-contact-content-browser.js",
     "test": "node scripts/run-verifications.js",

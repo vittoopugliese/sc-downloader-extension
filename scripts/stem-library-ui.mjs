@@ -8,10 +8,10 @@ import { buttonClasses } from './ui-button.mjs';
 // * by its name); nothing is written until Save. Opening another project or an empty one
 // asks Save / Don't save / Cancel first, and closing the tab with changes shows Chrome's
 // "Leave site?" warning.
-const NEW = 'new-project', NEW_IMPORT = 'new-project-import';
+const NEW = 'new-project', NEW_IMPORT = 'new-project-import', NEW_YOUTUBE = 'new-project-youtube';
 const COPY = {
   en: {
-    saved: 'Projects', current: 'Choose project', newProject: 'Empty project', newTip: 'Start a new empty project (reloads the page)', newImport: 'Empty project from imported audio', newImportTip: 'Choose an audio file from your computer and start a new project with it',
+    saved: 'Projects', current: 'Choose project', newProject: 'Empty project', newTip: 'Start a new empty project (reloads the page)', newImport: 'Empty project from imported audio', newImportTip: 'Choose an audio file from your computer and start a new project with it', newYouTube: 'Empty project from a YouTube loop', newYouTubeTip: 'Paste a YouTube link, mark the loop on YouTube and it opens here as a new project',
     save: 'Save project', saveKeys: 'Ctrl+S · Ctrl+Shift+S saves a copy with a new name', needAudio: 'Load audio first to save a project.',
     folder: 'Choose project folder', reset: 'Back to browser storage', browser: 'Browser storage', destination: 'Destination',
     saveTitle: 'Save project', confirm: 'Save', cancel: 'Cancel', name: 'Name', untitled: 'Untitled',
@@ -22,7 +22,7 @@ const COPY = {
     remove: 'Delete saved project', confirmRemove: 'Delete?', removed: 'Saved project deleted. The open session stays here.',
   },
   es: {
-    saved: 'Proyectos', current: 'Elegir proyecto', newProject: 'Proyecto vacío', newTip: 'Empezar un proyecto vacío nuevo (recarga la página)', newImport: 'Proyecto vacío desde audio importado', newImportTip: 'Elegí un archivo de audio del equipo y empezá un proyecto nuevo con él',
+    saved: 'Proyectos', current: 'Elegir proyecto', newProject: 'Proyecto vacío', newTip: 'Empezar un proyecto vacío nuevo (recarga la página)', newImport: 'Proyecto vacío desde audio importado', newImportTip: 'Elegí un archivo de audio del equipo y empezá un proyecto nuevo con él', newYouTube: 'Proyecto vacío desde un loop de YouTube', newYouTubeTip: 'Pegá un link de YouTube, marcá el loop en YouTube y se abre acá como proyecto nuevo',
     save: 'Guardar proyecto', saveKeys: 'Ctrl+S · Ctrl+Shift+S guarda una copia con otro nombre', needAudio: 'Primero cargá un audio para guardar un proyecto.',
     folder: 'Elegir carpeta de proyectos', reset: 'Volver al almacenamiento del navegador', browser: 'Navegador', destination: 'Destino',
     saveTitle: 'Guardar proyecto', confirm: 'Guardar', cancel: 'Cancelar', name: 'Nombre', untitled: 'Sin título',
@@ -33,7 +33,7 @@ const COPY = {
     remove: 'Eliminar proyecto guardado', confirmRemove: '¿Eliminar?', removed: 'Proyecto guardado eliminado. La sesión abierta sigue acá.',
   },
   de: {
-    saved: 'Projekte', current: 'Projekt auswählen', newProject: 'Leeres Projekt', newTip: 'Ein neues leeres Projekt beginnen (lädt die Seite neu)', newImport: 'Leeres Projekt aus importiertem Audio', newImportTip: 'Eine Audiodatei vom Computer wählen und damit ein neues Projekt beginnen',
+    saved: 'Projekte', current: 'Projekt auswählen', newProject: 'Leeres Projekt', newTip: 'Ein neues leeres Projekt beginnen (lädt die Seite neu)', newImport: 'Leeres Projekt aus importiertem Audio', newImportTip: 'Eine Audiodatei vom Computer wählen und damit ein neues Projekt beginnen', newYouTube: 'Leeres Projekt aus einem YouTube-Loop', newYouTubeTip: 'Einen YouTube-Link einfügen, den Loop auf YouTube markieren, und er öffnet sich hier als neues Projekt',
     save: 'Projekt speichern', saveKeys: 'Strg+S · Strg+Umschalt+S speichert eine Kopie unter neuem Namen', needAudio: 'Lade zuerst Audio, um ein Projekt zu speichern.',
     folder: 'Projektordner auswählen', reset: 'Zurück zum Browserspeicher', browser: 'Browserspeicher', destination: 'Speicherort',
     saveTitle: 'Projekt speichern', confirm: 'Speichern', cancel: 'Abbrechen', name: 'Name', untitled: 'Ohne Titel',
@@ -44,7 +44,7 @@ const COPY = {
     remove: 'Gespeichertes Projekt löschen', confirmRemove: 'Löschen?', removed: 'Gespeichertes Projekt gelöscht. Die offene Sitzung bleibt erhalten.',
   },
   'pt-BR': {
-    saved: 'Projetos', current: 'Escolher projeto', newProject: 'Projeto vazio', newTip: 'Começar um novo projeto vazio (recarrega a página)', newImport: 'Projeto vazio com áudio importado', newImportTip: 'Escolha um arquivo de áudio do computador e comece um novo projeto com ele',
+    saved: 'Projetos', current: 'Escolher projeto', newProject: 'Projeto vazio', newTip: 'Começar um novo projeto vazio (recarrega a página)', newImport: 'Projeto vazio com áudio importado', newImportTip: 'Escolha um arquivo de áudio do computador e comece um novo projeto com ele', newYouTube: 'Projeto vazio a partir de um loop do YouTube', newYouTubeTip: 'Cole um link do YouTube, marque o loop no YouTube e ele abre aqui como novo projeto',
     save: 'Salvar projeto', saveKeys: 'Ctrl+S · Ctrl+Shift+S salva uma cópia com outro nome', needAudio: 'Carregue um áudio primeiro para salvar um projeto.',
     folder: 'Escolher pasta de projetos', reset: 'Voltar ao armazenamento do navegador', browser: 'Navegador', destination: 'Destino',
     saveTitle: 'Salvar projeto', confirm: 'Salvar', cancel: 'Cancelar', name: 'Nome', untitled: 'Sem título',
@@ -55,7 +55,7 @@ const COPY = {
     remove: 'Excluir projeto salvo', confirmRemove: 'Excluir?', removed: 'Projeto salvo excluído. A sessão aberta continua aqui.',
   },
   ru: {
-    saved: 'Проекты', current: 'Выбрать проект', newProject: 'Пустой проект', newTip: 'Начать новый пустой проект (страница перезагрузится)', newImport: 'Пустой проект из импортированного аудио', newImportTip: 'Выберите аудиофайл на компьютере и начните с ним новый проект',
+    saved: 'Проекты', current: 'Выбрать проект', newProject: 'Пустой проект', newTip: 'Начать новый пустой проект (страница перезагрузится)', newImport: 'Пустой проект из импортированного аудио', newImportTip: 'Выберите аудиофайл на компьютере и начните с ним новый проект', newYouTube: 'Пустой проект из лупа YouTube', newYouTubeTip: 'Вставьте ссылку YouTube, отметьте луп на YouTube, и он откроется здесь как новый проект',
     save: 'Сохранить проект', saveKeys: 'Ctrl+S · Ctrl+Shift+S сохраняет копию под новым именем', needAudio: 'Сначала загрузите аудио, чтобы сохранить проект.',
     folder: 'Выбрать папку проектов', reset: 'Вернуться к хранилищу браузера', browser: 'Хранилище браузера', destination: 'Место сохранения',
     saveTitle: 'Сохранить проект', confirm: 'Сохранить', cancel: 'Отмена', name: 'Название', untitled: 'Без названия',
@@ -70,7 +70,7 @@ const sameAudio = (a, b) => !!a && !!b && a.length === b.length && a.every((blob
 
 // `snapshot()` → { info, settings, blobs: [original] | [original + 4 stems] | null, samples: [{ id, name, blob() }] };
 // `canSave()` says there is audio to save; `restore(data)` opens a loaded project.
-export function mountStemLibrary({ locale, snapshot, restore, report, onOperation, canSave, onImport }) {
+export function mountStemLibrary({ locale, snapshot, restore, report, onOperation, canSave, onImport, onYouTube }) {
   const copy = { ...COPY.en, ...(COPY[locale] || {}) };
   const $ = id => document.getElementById(id);
   const saveButton = $('save-project'), dialogs = mountProjectDialogs(copy);
@@ -85,6 +85,8 @@ export function mountStemLibrary({ locale, snapshot, restore, report, onOperatio
       if (id === NEW) startEmpty();
       // The file picker opens inside the click; the import asks about unsaved changes later.
       else if (id === NEW_IMPORT) { presetMenu.setValue(active?.id || null); if (!busy()) onImport?.(); }
+      // The loop comes back as a recording in a new tab; this project stays open.
+      else if (id === NEW_YOUTUBE) { presetMenu.setValue(active?.id || null); onYouTube?.(); }
       else open(id);
     }, onDelete: id => remove(id) });
   $('stem-presets').replaceWith(presetMenu.element);
@@ -127,6 +129,7 @@ export function mountStemLibrary({ locale, snapshot, restore, report, onOperatio
     records = await library.list();
     presetMenu.setItems([{ id: NEW, name: copy.newProject, title: copy.newTip, deletable: false, className: 'row-menu-new' },
       { id: NEW_IMPORT, name: copy.newImport, title: copy.newImportTip, deletable: false, className: 'row-menu-new' },
+      { id: NEW_YOUTUBE, name: copy.newYouTube, title: copy.newYouTubeTip, deletable: false, className: 'row-menu-new' },
       ...records.map(record => ({ id: record.id, name: record.title, title: `${record.title} · ${new Date(record.createdAt).toLocaleDateString(locale)}` }))]);
     presetMenu.setValue(active?.id || null);
     $('preset-reconnect').hidden = true;

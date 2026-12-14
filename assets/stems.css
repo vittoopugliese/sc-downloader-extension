@@ -399,25 +399,7 @@ button,.download{gap:6px;font-size:11px;padding:8px 12px}
 .module-window.is-floating .stem-plugin-body>*{flex-shrink:0}
 .module-window.is-floating .stem-plugin-body>.piano-scroll{flex-shrink:1}
 /* EQ channel selector: Master or one playlist channel. */
-.stem-fx .fx-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.stem-fx .fx-presets{display:flex;gap:4px;flex:1;flex-wrap:wrap}
-.stem-fx .fx-toolbar button,.stem-fx .fx-freeze{min-height:28px;padding:4px 9px;font-size:11px}
-.stem-fx .fx-toolbar button[aria-pressed=true],.stem-fx .fx-freeze[aria-pressed=true]{color:#ffd2b3;border-color:#e79655;background:#61391e}
-.stem-fx .fx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;align-content:start}
-.stem-fx .fx-card{min-width:0;padding:12px;border:1px solid #44372d;border-radius:7px;background:#161616}
-.stem-fx .fx-card.is-active{border-color:#99633d;background:#201a16}
-.stem-fx .fx-card-heading{display:flex;align-items:center;margin-bottom:12px}
-.stem-fx .fx-enable{display:flex;gap:8px;align-items:center;padding:0;border:0;background:none;color:#ccc;font-size:12px;font-weight:600}
-.stem-fx .fx-bypass{display:inline-flex;align-items:center;gap:6px}
-.stem-fx .fx-bypass sc-icon,.stem-fx .fx-enable sc-icon{width:17px;height:17px}
-.stem-fx .fx-enable sc-icon{color:#888}
-.stem-fx .fx-enable[aria-pressed=true] sc-icon{color:#ff9955}
-.stem-fx .fx-parameters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 8px;align-items:center}
-.stem-fx .ui-knob{min-width:0;gap:5px}
-.stem-fx .ui-knob-label,.stem-fx .fx-room{font-size:10px;color:#c2b9b0;text-align:center}
-.stem-fx .fx-room{display:grid;gap:6px;min-width:0}
-.stem-fx .fx-room select{width:100%;min-width:0;padding:4px;background:#222;border:1px solid #655344;border-radius:4px;color:#eee;font-size:11px}
-.stem-fx .fx-freeze{grid-column:span 2;align-self:center;white-space:normal}
+/* The FXs window holds the master's or a channel's device chain (assets/stem-chain.css). */
 .peq-target{display:flex;align-items:center;gap:6px;margin:0 0 6px;font:10px system-ui,sans-serif;color:#b8b3ad}
 .peq-target select{height:24px;max-width:220px;padding:0 6px;border:1px solid #514c44;border-radius:5px;background:#121313;color:#eee;font:11px system-ui,sans-serif}
 /* Pattern menu rows inside the plugin toolbars keep the row menu's own look. */
@@ -531,3 +513,26 @@ main>#playlist{margin-top:12px;padding:0}
 .req-remove{opacity:.55}
 .req-item:hover .req-remove,.req-remove:focus-visible{opacity:1}
 .req-empty{margin:6px 2px;color:#777;font-size:12px}
+/* "Empty project from a YouTube loop" (scripts/stem-youtube-dialog.mjs). */
+.youtube-dialog{width:min(470px,calc(100vw - 32px))}
+.youtube-form{display:grid;gap:10px}
+.youtube-field{display:grid;gap:4px;font-size:11px;color:#c2b9b0}
+.youtube-field input{height:32px;padding:0 9px;border:1px solid #555;border-radius:5px;background:#191919;color:var(--ink);font:12px system-ui,sans-serif}
+.youtube-field input:focus-visible{outline:2px solid var(--orange);outline-offset:1px}
+.youtube-start input{width:90px}
+.youtube-preview{display:flex;align-items:center;gap:10px;padding:6px;border:1px solid #3a3a3a;border-radius:6px;background:#1a1a1a;font:11px ui-monospace,monospace;color:#b8b3ad}
+.youtube-preview[hidden]{display:none}
+.youtube-preview img{width:96px;height:54px;object-fit:cover;border-radius:4px;background:#111}
+.youtube-steps{margin:0;padding-left:18px;font-size:12px;line-height:1.5;color:#ddd}
+.youtube-steps li+li{margin-top:3px}
+.youtube-error:empty{display:none}
+.youtube-error{margin:0;font-size:12px;color:#ff9b8a}
+/* Region of a long file to import (scripts/stem-region-picker.mjs). */
+.import-wave{margin:10px 0 4px}
+.region-picker{display:grid;gap:4px}
+.region-canvas{display:block;width:100%;height:84px;border:1px solid #444;border-radius:6px;background:#161616;touch-action:none}
+.region-canvas:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.region-readout{font:10px ui-monospace,monospace;color:#c2b9b0}
+#import-preview{align-self:end;height:34px;padding:0 10px;font-size:11px}
+.import-range{align-items:end}
+#import-dialog{width:min(640px,calc(100vw - 40px));max-width:none}

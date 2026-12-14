@@ -175,9 +175,9 @@ const { chromium } = require('playwright');
     assert.deepEqual([cropped.at, cropped.in, cropped.out], [3, .25, .5]);
     // A paste that exceeds the arrangement limit is atomic and reports the problem.
     const beforeLimit = (await state()).clips;
-    await page.evaluate(() => editor.seek(300)); await scroll.focus(); await page.keyboard.press('Control+v');
+    await page.evaluate(() => editor.seek(1200)); await scroll.focus(); await page.keyboard.press('Control+v');
     assert.deepEqual((await state()).clips, beforeLimit);
-    assert.match(await page.locator('.ui-toast-title').filter({ hasText: '5 minutes' }).first().textContent(), /5 minutes/);
+    assert.match(await page.locator('.ui-toast-title').filter({ hasText: '20 minutes' }).first().textContent(), /20 minutes/);
     // The edit tool is global; one Stretch toggle edits the selected clips.
     await page.evaluate(() => {
       const buffer = new AudioBuffer({ length: 176400, sampleRate: 44100 });

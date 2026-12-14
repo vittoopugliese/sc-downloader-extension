@@ -2,7 +2,9 @@ import { validateAutomation, retimeAutomation } from './stem-automation.mjs';
 
 // Arrangement times are seconds. A BPM change moves every clip to keep its bar, as in
 // FL Studio; patterns and clips stretched to the grid (`tempoLock`) also keep their length.
-export const LIMITS = Object.freeze({ tracks: 16, clips: 256, seconds: 300, pcmBytes: 256 * 1024 * 1024 });
+// `seconds` bounds the timeline (20 minutes), so whole songs fit with room to arrange;
+// `pcmBytes` bounds the decoded sample library (a 10-minute stereo song is ~212 MiB).
+export const LIMITS = Object.freeze({ tracks: 16, clips: 256, seconds: 1200, pcmBytes: 768 * 1024 * 1024 });
 export const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 export const uid = () => crypto.randomUUID();
 export const clipPitch = clip => clip.pitch + (clip.cents || 0) / 100;
@@ -11,6 +13,7 @@ export const clipDuration = clip => (clip.out - clip.in) / clipRate(clip);
 export const arrangementEnd = state => Math.max(0, ...state.clips.map(c => c.at + clipDuration(c)), ...(state.automation || []).map(c => c.at + c.duration));
 // Nearest multiple of `division` beats; 0 leaves the time free.
 export const snapTime = (seconds, bpm, division) => division ? Math.round(seconds / (60 / bpm * division)) * 60 / bpm * division : seconds;
+const validChain = chain => Array.isArray(chain) && chain.length <= 16 && chain.every(device => device && typeof device.id === 'string' && typeof device.type === 'string');
 export function emptyArrangement() {
   return { version: 1, bpm: 120, tracks: Array.from({ length: 4 }, (_, i) => ({ id: uid(), name: `Track ${i + 1}`, gain: 1, mute: false, solo: false })), clips: [], automation: [], deletedSources: [] };
 }
@@ -21,6 +24,8 @@ export function validateArrangement(state, assets) {
   if (state?.version !== 1 || !Number.isFinite(state.bpm) || state.bpm < 20 || state.bpm > 300 ||
       !Array.isArray(state.tracks) || !state.tracks.length || state.tracks.length > LIMITS.tracks ||
       !Array.isArray(state.clips) || state.clips.length > LIMITS.clips) throw new Error('Invalid playlist.');
+  // The master's device chain, like a channel's.
+  if (state.masterChain != null && !validChain(state.masterChain)) throw new Error('Invalid playlist.');
   const tracks = new Set(), clips = new Set();
   for (const track of state.tracks) {
     if (typeof track.id !== 'string' || tracks.has(track.id) || typeof track.name !== 'string' || track.name.length > 160 ||
@@ -28,6 +33,7 @@ export function validateArrangement(state, assets) {
         !Number.isFinite(track.gain) || track.gain < 0 || track.gain > 2 || typeof track.mute !== 'boolean' || typeof track.solo !== 'boolean' ||
         (track.eq != null && (typeof track.eq !== 'object' || !Array.isArray(track.eq.bands))) ||
         (track.fx != null && (typeof track.fx !== 'object' || Array.isArray(track.fx))) ||
+        (track.chain != null && !validChain(track.chain)) ||
         (track.source !== undefined && (typeof track.source !== 'string' || !assets.has(track.source)))) throw new Error('Invalid track.');
     tracks.add(track.id);
   }
@@ -37,7 +43,7 @@ export function validateArrangement(state, assets) {
         !['at', 'in', 'out', 'pitch', 'speed', 'gain'].every(key => Number.isFinite(clip[key])) ||
         clip.at < 0 || clip.in < 0 || clip.out <= clip.in || (!asset.loop && clip.out > asset.buffer.duration + 1e-6) ||
         Math.abs(clip.pitch) > 24 || clip.speed < .25 || clip.speed > 4 || clip.gain < 0 || clip.gain > 2 ||
-        typeof clip.keepLength !== 'boolean' || clip.at + clipDuration(clip) > LIMITS.seconds + 1e-6) throw new Error('Invalid clip or playlist exceeds 5 minutes.');
+        typeof clip.keepLength !== 'boolean' || clip.at + clipDuration(clip) > LIMITS.seconds + 1e-6) throw new Error('Invalid clip or playlist exceeds 20 minutes.');
     for (const key of ['mute', 'reverse', 'tempoLock']) if (clip[key] !== undefined && typeof clip[key] !== 'boolean') throw new Error('Invalid clip flag.');
     if (!Number.isFinite(clip.cents ?? 0) || Math.abs(clip.cents ?? 0) > 100) throw new Error('Invalid fine pitch.');
     if (!Number.isFinite(clip.normalizationGain ?? 1) || (clip.normalizationGain ?? 1) <= 0 || (clip.normalizationGain ?? 1) > 1e6) throw new Error('Invalid normalization.');

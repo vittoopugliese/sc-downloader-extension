@@ -1,4 +1,4 @@
-// FX window, complete parameter parity, saved separations, live output tap and WAVs.
+// FXs window on the master: a device chain with presets, bypass, freeze, charts, saving and WAVs.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -51,56 +51,63 @@ async function reopenExtract(page) {
     await page.goto(url);
     await page.locator('#separate:not(:disabled)').click();
     await page.locator('.pl-stem-head[data-stem=vocals]').waitFor();
-    const fx = page.locator('#stem-fx');
+    const fx = page.locator('#stem-fx'), strip = fx.locator('.chain-strip');
     assert.equal(await fx.isVisible(), false);
     await page.locator('#transport').getByRole('button', { name: 'FXs', exact: true }).click();
     assert.equal(await fx.isVisible(), true);
-    const parity = await page.evaluate(() => ({
-      expected: Object.keys(SCTempoEffects.DEFAULTS).filter(key => !['preset', 'schemaVersion'].includes(key)).sort(),
-      actual: [...document.querySelectorAll('#stem-fx [data-fx-setting]')].map(node => node.dataset.fxSetting).sort(),
-    }));
-    assert.deepEqual(parity.actual, parity.expected, 'Every Player Tools FX setting is exposed');
+    // The master is a device chain like any channel's: empty until devices are added.
+    assert.equal(await fx.getByLabel('FX channel').inputValue(), 'master');
+    assert.equal(await strip.locator('.chain-device').count(), 0, 'The master chain starts empty');
+    assert.equal(await fx.locator('.fx-card').count(), 0, 'No fixed master rack');
     await fx.getByRole('button', { name: 'Dock under the Playlist' }).click();
-    const setting = key => fx.locator(`[data-fx-setting="${key}"]`);
-    const value = key => setting(key).getAttribute('aria-valuenow');
-    await fx.locator('[data-fx-preset=studio]').click();
-    assert.equal(await value('reverb'), '35');
-    await fx.locator('[data-effect-bypass=reverb]').click();
-    assert.equal(await value('reverb'), '0');
-    await fx.locator('[data-effect-bypass=reverb]').click();
-    assert.equal(await value('reverb'), '35', 'Switch remembers wet level');
-    await fx.getByRole('button', { name: 'Reset FXs', exact: true }).click();
-    // Keyboard editing covers every parameter, including room selection.
-    for (const key of parity.expected.filter(key => key !== 'reverbRoom')) {
-      await setting(key).focus(); await page.keyboard.press('ArrowUp');
-      assert.notEqual(Number(await value(key)), await page.evaluate(key => SCTempoEffects.DEFAULTS[key], key), key);
+    const order = () => strip.locator('.chain-device').evaluateAll(nodes => nodes.map(node => node.dataset.type));
+    // The master rack's presets, bypass and reset work on the chain.
+    await strip.locator('.chain-presets').click(); await page.getByRole('menuitem', { name: 'Studio' }).click();
+    const studio = await page.evaluate(() => SCTempoEffects.EFFECT_NAMES.filter(name => SCTempoEffects.PRESETS.studio[name] > 0));
+    assert.deepEqual(await order(), studio);
+    await strip.locator('.chain-bypass').click();
+    assert.equal(await strip.locator('.chain-device.is-off').count(), studio.length, 'Bypass turns every device off');
+    await strip.locator('.chain-bypass').click();
+    assert.equal(await strip.locator('.chain-device.is-off').count(), 0);
+    await strip.locator('.chain-clear').click();
+    assert.deepEqual(await order(), []);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await order(), studio, 'Clearing is one undo step');
+    await strip.locator('.chain-clear').click();
+    // Every device type draws a chart.
+    for (const name of ['EQ', 'Limiter', 'Saturation', 'Bitcrusher', 'Reverb', 'Echo', 'Flanger', 'Phaser']) {
+      await strip.locator('.chain-add-main').click(); await page.getByRole('menuitem', { name, exact: true }).click();
     }
-    await setting('reverbRoom').selectOption('plate');
-    await page.waitForFunction(() => fxWorklets.includes('scdl-bitcrusher'));
-    // Presets and all character values survive the saved separation path.
-    await page.locator('#save-project').click(); await page.locator('#save-confirm').click();
-    await page.waitForFunction(() => document.querySelector('#stem-presets').value.startsWith('stem-'));
-    const id = await page.locator('#stem-presets').evaluate(node => node.value);
-    const savedValues = await fx.locator('[data-fx-setting]').evaluateAll(nodes => Object.fromEntries(nodes.map(n => [n.dataset.fxSetting, n.value || n.getAttribute('aria-valuenow')])));
-    await page.reload();
-    await closeExtract(page);
-    await page.locator('#stem-presets:not(:disabled)').waitFor();
-    await page.locator('#stem-presets').click();
-    await page.locator(`#stem-presets-menu .row-menu-row[data-id="${id}"] .row-menu-load`).click();
-    await page.locator('.pl-stem-head[data-stem=vocals]').waitFor();
-    const restored = await fx.locator('[data-fx-setting]').evaluateAll(nodes => Object.fromEntries(nodes.map(n => [n.dataset.fxSetting, n.value || n.getAttribute('aria-valuenow')])));
-    assert.deepEqual(restored, savedValues);
-    await fx.getByRole('button', { name: 'Reset FXs', exact: true }).click();
-    await setting('delay').focus(); await page.keyboard.press('End');
-    // Echo Freeze pauses and resumes the transport, and releasing/closing cannot stick it.
+    const types = await order();
+    assert.equal(await strip.locator('.chain-device canvas').count(), types.length, 'One chart per device');
+    await page.waitForTimeout(100);
+    const painted = await strip.locator('.chain-device canvas').evaluateAll(nodes => nodes.map(canvas => {
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let lit = 0; for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] > 300) lit++;
+      return lit;
+    }));
+    assert.ok(painted.every(lit => lit > 20), `Every chart is drawn: ${painted}`);
+    // Dragging the Echo chart sideways changes its time; up, its feedback.
+    const echo = strip.locator('.chain-device[data-type=delay]'), echoChart = echo.locator('canvas');
+    await echoChart.scrollIntoViewIfNeeded();
+    const dial = label => echo.getByRole('slider', { name: `Echo · ${label}`, exact: true });
+    const time = async () => Number(await dial('Time').getAttribute('aria-valuenow'));
+    const before = await time(), box = await echoChart.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 10, { steps: 4 }); await page.mouse.up();
+    assert.ok(await time() > before, 'The chart edits the device');
+    await page.keyboard.press('Control+z');
+    assert.equal(await time(), before, 'A chart drag is one undo step');
+    // Only an Echo stays: full wet, for the freeze and the WAV.
+    for (const type of types.filter(type => type !== 'delay')) await strip.locator(`.chain-device[data-type=${type}] .chain-icon[aria-label=Remove]`).click();
+    await dial('Mix').focus(); await page.keyboard.press('End');
     await page.locator('#play').click();
-    await page.waitForTimeout(80);
-    const freeze = fx.locator('.fx-freeze');
+    await page.waitForTimeout(120);
+    const freeze = echo.locator('.chain-action');
     await freeze.focus(); await page.keyboard.down('Enter');
-    assert.equal(await freeze.getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.locator('#play').getAttribute('aria-pressed'), 'false');
+    assert.equal(await freeze.getAttribute('aria-pressed'), 'true', 'Hold to Freeze works on the master echo');
     await page.keyboard.up('Enter');
-    await page.waitForFunction(() => document.querySelector('#play').getAttribute('aria-pressed') === 'true');
+    assert.equal(await freeze.getAttribute('aria-pressed'), 'false');
     await page.locator('#play').click();
     async function exported() {
       const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#transport').getByLabel('Export WAV').click()]);
@@ -112,33 +119,24 @@ async function reopenExtract(page) {
       }, [...fs.readFileSync(await download.path())]);
     }
     const wet = await exported();
-    assert.ok(wet.echo > .01 && wet.duration > 1, `WAV includes echo and tail: ${JSON.stringify(wet)}`);
-    await fx.getByRole('button', { name: 'Bypass FXs', exact: true }).click();
+    assert.ok(wet.echo > .01 && wet.duration > 1, `WAV includes the master echo and its tail: ${JSON.stringify(wet)}`);
+    // Saved with the project.
+    await page.locator('#save-project').click(); await page.locator('#save-confirm').click();
+    await page.waitForFunction(() => document.querySelector('#stem-presets').value.startsWith('stem-'));
+    const id = await page.locator('#stem-presets').evaluate(node => node.value);
+    await page.reload();
+    await closeExtract(page);
+    await page.locator('#stem-presets:not(:disabled)').waitFor();
+    await page.locator('#stem-presets').click();
+    await page.locator(`#stem-presets-menu .row-menu-row[data-id="${id}"] .row-menu-load`).click();
+    await page.locator('.pl-stem-head[data-stem=vocals]').waitFor();
+    if (!await fx.isVisible()) await page.keyboard.press('F4');
+    assert.deepEqual(await order(), ['delay'], 'The master chain is saved with the project');
+    assert.equal(await dial('Mix').getAttribute('aria-valuenow'), '100');
+    await echo.locator('.chain-power').click();
     const dry = await exported();
-    assert.ok(dry.echo < .00001 && Math.abs(dry.duration - 1) < .001, 'Bypass removes FX from the WAV');
-    // Test the owned live graph with deterministic offline timing and a post-EQ
-    // output observer, the same tap the recorder consumes. No media element needed.
-    const audio = await page.evaluate(async () => {
-      const { createEqualizedOutput } = await import('./scripts/local-audio-output.mjs');
-      async function render(bypass) {
-        const context = new OfflineAudioContext(2, 44100, 44100);
-        const output = createEqualizedOutput({ audioContext: () => context });
-        output.effects.set('delay', 100); output.effects.setBypassed(bypass);
-        const tap = context.createAnalyser(); let observed = false;
-        const unobserve = output.observeOutput((ctx, node) => { observed = ctx === context; node.connect(tap); });
-        const source = context.createBufferSource(); source.buffer = context.createBuffer(2, 4410, 44100);
-        for (let c = 0; c < 2; c++) for (let i = 0; i < 4410; i++) source.buffer.getChannelData(c)[i] = .08 * Math.sin(2 * Math.PI * 440 * i / 44100);
-        source.connect(output.input()); source.start(.05);
-        const buffer = await context.startRendering(), data = buffer.getChannelData(0);
-        const rms = (a, b) => Math.sqrt(data.slice(a, b).reduce((sum, v) => sum + v * v, 0) / (b - a));
-        unobserve(); output.dispose();
-        return { echo: rms(15000, 17000), dry: rms(3000, 5000), observed };
-      }
-      return { wet: await render(false), dry: await render(true) };
-    });
-    assert.ok(audio.wet.observed && audio.dry.observed);
-    assert.ok(audio.wet.echo > .01 && audio.dry.echo < .00001, 'Local FX reach the master output and bypass cleanly');
-    assert.ok(Math.abs(audio.dry.dry - .08 / Math.sqrt(2)) < .001, 'Dry bypass has unity gain, without a duplicated route');
+    assert.ok(dry.echo < .00001 && Math.abs(dry.duration - 1) < .001, 'A device turned off leaves the WAV dry');
+    await echo.locator('.chain-power').click();
     // Layout and window lifecycle, including small viewport scrolling.
     await fx.getByRole('button', { name: 'Detach: float this window' }).click();
     await fx.getByRole('button', { name: 'Maximize', exact: true }).click();
@@ -149,14 +147,12 @@ async function reopenExtract(page) {
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 780 });
       assert.equal(await fx.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
-      assert.equal(await fx.locator('.stem-plugin-body').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
-      await setting('bitDepth').scrollIntoViewIfNeeded();
-      assert.ok(await setting('bitDepth').isVisible());
+      assert.equal(await fx.locator('.stem-plugin-body').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, 'The chain scrolls inside its list');
     }
     await page.screenshot({ path: path.join(artifacts, 'stem-fx-mobile.png') });
     await page.keyboard.press('F4'); assert.equal(await fx.isVisible(), false);
     await page.keyboard.press('F4'); assert.equal(await fx.isVisible(), true);
     assert.deepEqual(errors, []);
-    console.log('Stem FX test passed.', { wet, dry, audio });
+    console.log('Master FX chain test passed.', { wet, dry });
   } finally { await browser?.close(); server.close(); }
 })().catch(error => { console.error(error); process.exit(1); });
