@@ -9,8 +9,8 @@
 //
 // read() returns { reduction, input, output } in dB, or null when nothing runs. settings()
 // returns the device params; specs lists the type's params (ranges and defaults).
-// onEdit(key, value, { live }) changes one param: live while dragging, then once to commit.
-const TOP = 6, BOTTOM = -48, REDUCTION_RANGE = 24, SILENT = -100;
+// onEdit(values, { live }) previews a gesture and commits it once on release.
+const TOP = 6, BOTTOM = -60, REDUCTION_RANGE = 24, SILENT = -100;
 const COLORS = { background: '#353d42', band: '#2b3236', centre: '#9d83db', input: '#8b969c', output: '#f1f5f6',
   mint: '#d3eedd', mintEdge: '#86d777', notch: '#2b3236', threshold: '#ffb347', ceiling: '#86d777', text: '#9aa7ad' };
 
@@ -34,7 +34,6 @@ export function mountLimiterDisplay({ host, read, settings, specs, onEdit, t }) 
   const centre = () => split() / 2;
   const half = () => split() / 2 - 3;
   const offset = db => Math.max(0, Math.min(1, (Math.max(BOTTOM, Math.min(TOP, db)) - BOTTOM) / (TOP - BOTTOM))) * half();
-  const levelAt = distance => BOTTOM + Math.max(0, Math.min(1, distance / half())) * (TOP - BOTTOM);
   const gainTop = () => split() + 4;
   const notch = db => Math.min(1, Math.max(0, -db) / REDUCTION_RANGE) * (height - gainTop() - 2);
 
@@ -63,14 +62,21 @@ export function mountLimiterDisplay({ host, read, settings, specs, onEdit, t }) 
     for (let x = 0; x < columns; x++) { const size = offset(at(buffer, x)); context.moveTo(x + .5, middle - size); context.lineTo(x + .5, middle + size); }
     context.strokeStyle = color; context.lineWidth = 1; context.stroke();
   }
-  function level(db, color, label, dashed, active) {
+  function level(db, color, dashed, active) {
     const middle = centre(), size = offset(db);
     context.save(); context.setLineDash(dashed ? [4, 3] : []);
     context.strokeStyle = color; context.lineWidth = active ? 2 : 1; context.globalAlpha = active ? 1 : .85;
     for (const y of [middle - size, middle + size]) { context.beginPath(); context.moveTo(0, Math.round(y) + .5); context.lineTo(width, Math.round(y) + .5); context.stroke(); }
     context.restore();
-    context.fillStyle = color; context.textAlign = 'right';
-    context.fillText(label, width - 3, Math.max(8, middle - size - 2));
+  }
+  function handle(label, color, left) {
+    // Opposite corners double as handles, even when both lines coincide.
+    context.font = '700 10px ui-monospace, monospace';
+    context.textAlign = left ? 'left' : 'right';
+    context.fillStyle = '#141b20';
+    context.fillRect(left ? 0 : width - 78, 0, 78, 14);
+    context.fillStyle = color;
+    context.fillText(label, left ? 4 : width - 4, 11);
   }
   function draw() {
     const params = settings() || {};
@@ -82,8 +88,11 @@ export function mountLimiterDisplay({ host, read, settings, specs, onEdit, t }) 
     context.beginPath(); context.moveTo(0, Math.round(centre()) + .5); context.lineTo(width, Math.round(centre()) + .5); context.stroke();
     signal(input, COLORS.input);
     signal(output, COLORS.output);
-    if (Number.isFinite(params.threshold)) level(params.threshold, COLORS.threshold, `THRES ${params.threshold.toFixed(1)}`, true, hover === 'threshold' || drag?.key === 'threshold');
-    if (params.limit && Number.isFinite(params.ceiling)) level(params.ceiling, COLORS.ceiling, `CEIL ${params.ceiling.toFixed(1)}`, false, hover === 'ceiling' || drag?.key === 'ceiling');
+    const hasCeiling = params.limit && Number.isFinite(params.ceiling);
+    if (Number.isFinite(params.threshold)) level(params.threshold, COLORS.threshold, true, hover === 'threshold' || drag?.key === 'threshold');
+    if (hasCeiling) level(params.ceiling, COLORS.ceiling, false, hover === 'ceiling' || drag?.key === 'ceiling');
+    if (Number.isFinite(params.threshold)) handle(`THRES ${params.threshold.toFixed(1)}`, COLORS.threshold, true);
+    if (hasCeiling) handle(`CEIL ${params.ceiling.toFixed(1)}`, COLORS.ceiling, false);
     // Gain: mint from 0 dB down, notched by the reduction.
     const top = gainTop();
     context.fillStyle = COLORS.mint;
@@ -95,16 +104,19 @@ export function mountLimiterDisplay({ host, read, settings, specs, onEdit, t }) 
     const editingBand = hover === 'band' || drag?.key === 'ratio' || drag?.key === 'release' || drag?.key === 'band';
     if (editingBand) { context.fillStyle = 'rgba(255, 255, 255, .06)'; context.fillRect(0, split(), width, height - split()); }
     const now = at(reduction, columns - 1);
+    context.fillStyle = COLORS.mint; context.fillRect(width - 91, height - 16, 91, 16);
     context.fillStyle = '#2f5a3c'; context.textAlign = 'right'; context.font = '700 9px ui-monospace, monospace';
     const detail = drag?.key === 'release' ? `REL ${Math.round(params.release)} ms` : drag?.key === 'ratio' || editingBand ? `RATIO ${Number(params.ratio).toFixed(1)}:1` : `GR ${now.toFixed(1)} dB`;
     context.fillText(detail, width - 4, height - 5);
-    if (drag?.key === 'input' || hover === 'input') { context.fillStyle = COLORS.text; context.textAlign = 'left'; context.fillText(`GAIN ${Number(params.input).toFixed(1)} dB`, 4, 10); }
+    if (drag?.key === 'input' || hover === 'input') { context.textAlign = 'left'; context.fillText(`GAIN ${Number(params.input).toFixed(1)} dB`, 4, height - 5); }
   }
 
   // What the pointer would edit at (x, y).
-  function target(y) {
+  function target({ x, y }) {
     const params = settings() || {};
     if (y >= split()) return 'band';
+    if (y <= 14 && x < 78) return 'threshold';
+    if (y <= 14 && params.limit && x > width - 78) return 'ceiling';
     // The nearest line within 5 px; elsewhere the signal itself (gain).
     const distance = Math.abs(y - centre());
     const lines = [['threshold', params.threshold], ...(params.limit ? [['ceiling', params.ceiling]] : [])]
@@ -116,12 +128,16 @@ export function mountLimiterDisplay({ host, read, settings, specs, onEdit, t }) 
     const stepped = Math.round(Math.max(item.min, Math.min(item.max, value)) / item.step) * item.step;
     return Number(stepped.toFixed(4));
   };
-  function local(event) { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; }
+  function local(event) {
+    const box = canvas.getBoundingClientRect();
+    return { x: (event.clientX - box.left) * width / box.width, y: (event.clientY - box.top) * height / box.height };
+  }
   const CURSORS = { threshold: 'ns-resize', ceiling: 'ns-resize', input: 'ns-resize', band: 'move' };
 
   canvas.addEventListener('pointermove', event => {
     const point = local(event);
-    if (!drag) { hover = target(point.y); canvas.style.cursor = CURSORS[hover]; return; }
+    if (!drag) { hover = target(point); canvas.style.cursor = CURSORS[hover]; return; }
+    if (drag.id !== event.pointerId) return;
     const fine = event.shiftKey ? .25 : 1, dx = point.x - drag.x, dy = point.y - drag.y;
     let key = drag.key, value;
     if (key === 'band') {
@@ -129,38 +145,42 @@ export function mountLimiterDisplay({ host, read, settings, specs, onEdit, t }) 
       if (Math.hypot(dx, dy) < 4) return;
       key = drag.key = Math.abs(dx) > Math.abs(dy) ? 'release' : 'ratio';
     }
-    if (key === 'threshold' || key === 'ceiling') value = levelAt(Math.abs(point.y - centre()));
+    // Relative to the grabbed side. Crossing the centre must not reverse the drag.
+    if (key === 'threshold' || key === 'ceiling') {
+      // The labels offer more travel than the lines, especially for Ceil's 12 dB range.
+      const scale = drag.handle ? (spec(key).max - spec(key).min) / height : (TOP - BOTTOM) / half();
+      value = drag.start[key] + (drag.y < centre() ? -dy : dy) * scale * fine;
+    }
     else if (key === 'input') value = drag.start.input - dy * .25 * fine;
     else if (key === 'ratio') value = drag.start.ratio + dy * .12 * fine;
     else value = drag.start.release * 2 ** (dx * fine / 70);
     value = clampValue(key, value);
     if (value === drag.value && key === drag.applied) return;
     drag.value = value; drag.applied = key;
-    onEdit(key, value, { live: true });
+    onEdit({ [key]: value }, { live: true });
   });
   canvas.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || drag || !event.isPrimary) return;
     event.preventDefault(); event.stopPropagation();
+    resize();
     canvas.setPointerCapture(event.pointerId); canvas.focus({ preventScroll: true });
     const point = local(event);
-    drag = { key: target(point.y), x: point.x, y: point.y, start: { ...(settings() || {}) }, value: null, applied: null };
-    // A line jumps to the pointer at once, like grabbing it.
-    if (drag.key === 'threshold' || drag.key === 'ceiling') {
-      drag.value = clampValue(drag.key, levelAt(Math.abs(point.y - centre()))); drag.applied = drag.key;
-      onEdit(drag.key, drag.value, { live: true });
-    }
+    const handle = point.y <= 14 && (point.x < 78 || point.x > width - 78);
+    drag = { id: event.pointerId, key: target(point), handle, ...point, start: { ...settings() }, value: null, applied: null };
   });
-  const finish = () => {
-    if (!drag) return;
+  const finish = event => {
+    if (drag?.id !== event.pointerId) return;
     const { applied, value } = drag; drag = null;
-    if (applied && value !== null) onEdit(applied, value, {});
+    hover = null;
+    if (applied && value !== null) onEdit({ [applied]: value });
   };
   canvas.addEventListener('pointerup', finish);
+  canvas.addEventListener('pointercancel', finish);
   canvas.addEventListener('lostpointercapture', finish);
   canvas.addEventListener('pointerleave', () => { if (!drag) hover = null; });
   canvas.addEventListener('dblclick', event => {
-    const kind = target(local(event).y), keys = kind === 'band' ? ['ratio', 'release'] : [kind];
-    for (const key of keys) onEdit(key, spec(key).default, {});
+    const kind = target(local(event)), keys = kind === 'band' ? ['ratio', 'release'] : [kind];
+    onEdit(Object.fromEntries(keys.map(key => [key, spec(key).default])));
   });
   // The device header drags the device; the chart must not start that.
   canvas.addEventListener('dragstart', event => event.preventDefault());

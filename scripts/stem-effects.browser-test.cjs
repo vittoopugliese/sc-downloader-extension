@@ -87,17 +87,63 @@ async function reopenExtract(page) {
       return lit;
     }));
     assert.ok(painted.every(lit => lit > 20), `Every chart is drawn: ${painted}`);
+    // Every two-axis gesture updates both dials and their visible readouts before
+    // pointerup. Undo must restore the entire gesture in one step.
+    for (const [type, xLabel, yLabel] of [
+      ['saturation', 'Mix', 'Drive'], ['bitcrusher', 'Downsample', 'Bits'],
+      ['reverb', 'Decay', 'Size'], ['flanger', 'Rate', 'Depth'], ['phaser', 'Rate', 'Depth'],
+    ]) {
+      const card = strip.locator(`.chain-device[data-type=${type}]`), canvas = card.locator('canvas');
+      await canvas.scrollIntoViewIfNeeded();
+      const read = () => card.locator('.ui-knob').evaluateAll((nodes, labels) => labels.map(label => {
+        const wrap = nodes.find(node => node.querySelector('.ui-knob-label').textContent === label);
+        const dial = wrap.querySelector('.ui-knob-dial');
+        return [Number(dial.getAttribute('aria-valuenow')), dial.style.getPropertyValue('--knob-angle'), wrap.querySelector('output').textContent];
+      }), [xLabel, yLabel]);
+      const before = await read(), area = await canvas.boundingBox();
+      const x = area.x + area.width / 2, y = area.y + area.height / 2;
+      await page.mouse.move(x, y); await page.mouse.down();
+      await page.mouse.move(x + 22, y - 12, { steps: 3 });
+      const during = await read();
+      for (const axis of [0, 1]) {
+        assert.ok(during[axis][0] > before[axis][0], type);
+        assert.notEqual(during[axis][1], before[axis][1], type);
+        assert.notEqual(during[axis][2], before[axis][2], type);
+      }
+      await page.mouse.up();
+      assert.deepEqual(await read(), during);
+      await page.keyboard.press('Control+z');
+      assert.deepEqual(await read(), before, type);
+    }
     // Dragging the Echo chart sideways changes its time; up, its feedback.
     const echo = strip.locator('.chain-device[data-type=delay]'), echoChart = echo.locator('canvas');
     await echoChart.scrollIntoViewIfNeeded();
     const dial = label => echo.getByRole('slider', { name: `Echo · ${label}`, exact: true });
     const time = async () => Number(await dial('Time').getAttribute('aria-valuenow'));
-    const before = await time(), box = await echoChart.boundingBox();
+    const feedback = async () => Number(await dial('Feedback').getAttribute('aria-valuenow'));
+    const pixels = () => echoChart.evaluate(async canvas => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return canvas.toDataURL();
+    });
+    const before = await time(), initialFeedback = await feedback(), box = await echoChart.boundingBox();
+    const originalCurve = await pixels();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 10, { steps: 4 }); await page.mouse.up();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 10, { steps: 4 });
+    assert.ok(await time() > before && await feedback() > initialFeedback, 'Echo tracks both axes during drag');
+    assert.notEqual(await pixels(), originalCurve, 'Echo redraws before release');
+    await page.mouse.up();
     assert.ok(await time() > before, 'The chart edits the device');
     await page.keyboard.press('Control+z');
     assert.equal(await time(), before, 'A chart drag is one undo step');
+    assert.equal(await feedback(), initialFeedback);
+    assert.equal(await pixels(), originalCurve);
+    const timeBox = await dial('Time').boundingBox();
+    await page.mouse.move(timeBox.x + 10, timeBox.y + 10); await page.mouse.down();
+    await page.mouse.move(timeBox.x + 10, timeBox.y - 10);
+    assert.notEqual(await pixels(), originalCurve, 'The knob redraws the chart before release');
+    await page.mouse.up();
+    await page.keyboard.press('Control+z');
+    assert.equal(await time(), before);
     // Only an Echo stays: full wet, for the freeze and the WAV.
     for (const type of types.filter(type => type !== 'delay')) await strip.locator(`.chain-device[data-type=${type}] .chain-icon[aria-label=Remove]`).click();
     await dial('Mix').focus(); await page.keyboard.press('End');

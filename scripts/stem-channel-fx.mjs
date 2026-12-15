@@ -27,6 +27,8 @@ export function createChannelFx({ context, output, settings = null }) {
   const input = context.createGain();
   input.connect(output);
   let controller = null, current = normalizeTrackFx(settings), automated = false;
+  const characterKeys = Object.keys(globalThis.SCTempoEffects?.DEFAULTS || {}).filter(key =>
+    key !== 'preset' && key !== 'schemaVersion' && !globalThis.SCTempoEffects.EFFECT_NAMES.includes(key));
   function prepare() {
     if (controller) return controller;
     input.disconnect(output);
@@ -36,9 +38,7 @@ export function createChannelFx({ context, output, settings = null }) {
     });
     // Character settings precede activation, avoiding an expensive default impulse
     // rebuild for each persisted parameter on project load.
-    for (const key of Object.keys(globalThis.SCTempoEffects.DEFAULTS)) {
-      if (!['preset', 'schemaVersion', ...globalThis.SCTempoEffects.EFFECT_NAMES].includes(key)) controller.setCharacter(key, current[key]);
-    }
+    controller.setCharacters(Object.fromEntries(characterKeys.map(key => [key, current[key]])));
     for (const name of globalThis.SCTempoEffects.EFFECT_NAMES) if (current[name]) controller.set(name, current[name]);
     controller.getPlaybackContext();
     controller.setBypassed(current.bypassed);
@@ -52,10 +52,10 @@ export function createChannelFx({ context, output, settings = null }) {
     const next = normalizeTrackFx(value), previous = current; current = next;
     if (!next || (!activeTrackFx(next) && !automated)) { if (controller) release(); return; }
     if (!controller) { prepare(); return; }
-    for (const key of Object.keys(globalThis.SCTempoEffects.DEFAULTS)) {
-      if (key === 'preset' || key === 'schemaVersion' || next[key] === previous?.[key]) continue;
-      if (globalThis.SCTempoEffects.EFFECT_NAMES.includes(key)) controller.set(key, next[key]);
-      else controller.setCharacter(key, next[key]);
+    const changed = characterKeys.filter(key => next[key] !== previous?.[key]);
+    if (changed.length) controller.setCharacters(Object.fromEntries(changed.map(key => [key, next[key]])));
+    for (const name of globalThis.SCTempoEffects.EFFECT_NAMES) {
+      if (next[name] !== previous?.[name]) controller.set(name, next[name]);
     }
     if (next.bypassed !== previous?.bypassed) controller.setBypassed(next.bypassed);
   }

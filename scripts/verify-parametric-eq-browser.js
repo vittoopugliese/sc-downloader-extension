@@ -313,7 +313,7 @@ const { chromium } = require("playwright");
     await page.locator(".peq-toggle").click();
     assert.equal(await page.locator(".peq-toolbar button").count(), 0, "EQ body must not duplicate header controls");
     assert.equal(await page.locator(".peq-header-control").count(), 3, "Expanded EQ header must show Point, hard clip and Reset");
-    assert.equal(await page.locator(".peq-add svg").evaluate((icon) => getComputedStyle(icon).stroke !== "none"), true,
+    assert.equal(await page.locator('.peq-add sc-icon[name="add"] svg path').evaluate(path => getComputedStyle(path).fill !== "none" && path.getBoundingClientRect().width > 0), true,
       "The add-point control must render its plus icon");
     assert.deepEqual(await page.locator(".tool-section-actions > *").evaluateAll((elements) => elements.map((element) => element.className)),
       ["peq-bypass peq-header-bypass", "peq-add peq-header-control", "peq-clip peq-header-control", "peq-reset peq-header-control", "peq-pro"],

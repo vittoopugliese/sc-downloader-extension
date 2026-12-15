@@ -249,4 +249,21 @@ if (FakeAudioContext.instances.length !== contextsBeforeUnsafeAudio) {
   throw new Error("Unsafe audio must be checked before its output is routed through Web Audio.");
 }
 
+// A non-reverb insert pays no impulse cost. A diagonal reverb drag builds only
+// the final impulse, and reconnecting still uses the latest character settings.
+const local = new FakeAudioContext(), input = local.createGain(), output = local.destination;
+let impulses = 0;
+const allocate = local.createBuffer.bind(local);
+local.createBuffer = (...args) => { impulses++; return allocate(...args); };
+const insert = context.SCTempoEffects.create({ localAudio: () => ({ context: local, input, output }) });
+insert.set("delay", 25);
+insert.setCharacter("reverbDecay", 5);
+assert.equal(impulses, 0);
+insert.set("reverb", 35);
+assert.equal(impulses, 1);
+insert.setCharacters({ reverbDecay: 7, reverbSize: 20 });
+assert.equal(impulses, 2);
+assert.equal(local.nodes.find(node => node.kind === 'convolver').buffer.getChannelData(0).length, 700);
+insert.dispose();
+
 console.log("Audio effects core verification passed.");

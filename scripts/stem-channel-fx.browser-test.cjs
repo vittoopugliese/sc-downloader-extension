@@ -87,6 +87,47 @@ const { chromium } = require('playwright');
       liveChain.apply([gain, trim]); liveChain.apply([trim, gain]); liveChain.apply([gain, trim]);
       const liveSource = liveContext.createBufferSource(); liveSource.buffer = tone; liveSource.connect(liveChain.input); liveSource.start();
       const liveLimited = peak(await liveContext.startRendering()); liveChain.dispose();
+      // Measure an edit in audio time, including both compressor stages' lookahead.
+      const probe = new OfflineAudioContext(2, 44100, 44100);
+      const chain = createDeviceChain({ context: probe, output: probe.destination });
+      const neutral = createDevice('compressor', { ratio: 1, threshold: 0, knee: 0, limit: false });
+      chain.apply([neutral]);
+      const constant = probe.createConstantSource(); constant.offset.value = .1; constant.connect(chain.input); constant.start();
+      const pause = probe.suspend(.25), render = probe.startRendering();
+      await pause;
+      const editedAt = probe.currentTime;
+      neutral.params.input = -12; chain.apply([neutral]);
+      await probe.resume();
+      const result = await render;
+      const gainAfter30ms = rms(result, 0, editedAt + .030, editedAt + .032) / rms(result, 0, .15, .2);
+      chain.dispose();
+      // An analyser that sums channels would report silence for this stereo pair.
+      const stereo = new OfflineAudioContext(2, 44100, 44100);
+      const meterChain = createDeviceChain({ context: stereo, output: stereo.destination });
+      neutral.params.input = 0;
+      meterChain.apply([neutral]);
+      const pair = stereo.createBufferSource(); pair.buffer = signal(0, true);
+      pair.buffer.copyToChannel(pair.buffer.getChannelData(0).map(value => -value), 1);
+      pair.connect(meterChain.input); pair.start();
+      await stereo.startRendering();
+      const stereoLevels = meterChain.meter(neutral.id);
+      meterChain.dispose();
+      // A burst of room previews must neither build every impulse nor overwrite
+      // the committed value when the preview timer would have run.
+      const room = new OfflineAudioContext(2, 128, 44100);
+      const roomChain = createDeviceChain({ context: room, output: room.destination });
+      const impulseLengths = [], allocate = room.createBuffer.bind(room);
+      room.createBuffer = (...args) => { impulseLengths.push(args[1]); return allocate(...args); };
+      const reverb = createDevice('reverb', { reverbDecay: 1 });
+      roomChain.apply([reverb]);
+      for (const decay of [.3, .4, .5]) {
+        reverb.params.reverbDecay = decay;
+        roomChain.apply([reverb], { live: true });
+      }
+      reverb.params.reverbDecay = .6;
+      roomChain.apply([reverb]);
+      await new Promise(resolve => setTimeout(resolve, 75));
+      roomChain.dispose();
       // Multi-channel rack patterns bake each source channel's inserts before mixing.
       const { createInstruments } = await import('./scripts/stem-instruments.mjs');
       const instrumentContext = new AudioContext();
@@ -108,7 +149,7 @@ const { chromium } = require('playwright');
       const rackAudio = patternAssets.find(asset => asset.id === `pattern:${patternBuffer.id}`).buffer;
       const rackEcho = [rms(rackAudio, 0, .27, .32), rms(rackAudio, 1, .27, .32)];
       rack.dispose(); await instrumentContext.close();
-      return { wet, dry, animated, liveEcho, initiallyLazy, bypassLazy, auditionDry: rms(audition, 0, .1, .2),
+      return { wet, dry, animated, liveEcho, stereoLevels, impulseLengths, gainAfter30ms, initiallyLazy, bypassLazy, auditionDry: rms(audition, 0, .1, .2),
         volumeEarly: rms(volume, 0, .05, .1), volumeLate: rms(volume, 0, .8, .9), normalized: rms(normalized, 0, .1, .2), rackEcho, limitedLast, limitedFirst, liveLimited };
     });
     assert.ok(measured.wet.echoLeft > .02 && measured.wet.echoRight < 1e-6, `FX stay on their channel: ${JSON.stringify(measured)}`);
@@ -121,6 +162,9 @@ const { chromium } = require('playwright');
     assert.ok(measured.rackEcho[0] > .01 && measured.rackEcho[1] < 1e-6, `Multi-channel patterns keep source FX isolated: ${measured.rackEcho}`);
     assert.ok(measured.limitedLast < .3 && measured.limitedFirst > .9, `Device order changes the sound: ${measured.limitedLast} vs ${measured.limitedFirst}`);
     assert.ok(Math.abs(measured.liveLimited - measured.limitedLast) < .05, `Live chain matches the offline render after rewiring: ${measured.liveLimited}`);
+    assert.deepEqual(measured.impulseLengths, [44100, 26460], 'Commit supersedes pending reverb previews');
+    assert.ok(measured.stereoLevels.input > -23 && measured.stereoLevels.output > -23, JSON.stringify(measured.stereoLevels));
+    assert.ok(Math.abs(measured.gainAfter30ms - 10 ** (-12 / 20)) < .015, `Limiter gain after 30 ms: ${measured.gainAfter30ms}`);
     const { encodeWav } = await import('./stem-audio.mjs');
     const pcm = Float32Array.from({ length: 44100 }, (_, i) => i < 4410 ? .08 * Math.sin(2 * Math.PI * 440 * i / 44100) : 0);
     const dataUrl = `data:audio/wav;base64,${Buffer.from(encodeWav([pcm, pcm])).toString('base64')}`;
@@ -160,14 +204,32 @@ const { chromium } = require('playwright');
     const limiter = strip.locator('.chain-device[data-type=compressor]');
     assert.deepEqual((await limiter.locator('.ui-knob-label').allTextContents()).slice(0, 6), ['Gain', 'Sat', 'Ceil', 'Att', 'Rel', 'Sustain']);
     const knob = name => limiter.getByRole('slider', { name: `Limiter · ${name}`, exact: true });
+    // Observe the real compressor parameter on the playback bus. A UI-only
+    // update or a commit deferred until pointerup must both fail this test.
+    await page.evaluate(() => {
+      const create = BaseAudioContext.prototype.createDynamicsCompressor;
+      window.ratios = [];
+      BaseAudioContext.prototype.createDynamicsCompressor = function () {
+        const node = create.call(this), set = node.ratio.setTargetAtTime.bind(node.ratio);
+        node.ratio.setTargetAtTime = (value, ...args) => { ratios.push(value); return set(value, ...args); };
+        return node;
+      };
+    });
+    await page.locator('#play').click();
+    await page.waitForFunction(() => document.querySelector('#play').getAttribute('aria-label') === 'Pause');
     const area = await display.boundingBox(), centre = area.x + area.width / 2;
     await page.mouse.move(centre, area.y + area.height * .8); await page.mouse.down();
-    await page.mouse.move(centre, area.y + area.height * .8 + 30, { steps: 4 }); await page.mouse.up();
+    await page.mouse.move(centre, area.y + area.height * .8 + 30, { steps: 4 });
+    assert.ok(Number(await knob('Ratio').getAttribute('aria-valuenow')) > 4, 'Ratio follows chart before pointerup');
+    assert.equal(await page.evaluate(() => ratios.at(-1)), Number(await knob('Ratio').getAttribute('aria-valuenow')), 'AudioParam follows chart before pointerup');
+    await page.mouse.up();
+    if (await page.locator('#play').getAttribute('aria-label') === 'Pause') await page.locator('#play').click();
+    await display.focus();
     assert.ok(Number(await knob('Ratio').getAttribute('aria-valuenow')) > 4, 'Dragging the gain band sets the ratio');
     await page.keyboard.press('Control+z');
     assert.equal(await knob('Ratio').getAttribute('aria-valuenow'), '4');
     const middle = area.y + area.height * .46 / 2, threshold = Number(await knob('Thres').getAttribute('aria-valuenow'));
-    const lineY = middle - (threshold + 48) / 54 * (area.height * .46 / 2 - 3);
+    const lineY = middle - (threshold + 60) / 66 * (area.height * .46 / 2 - 3);
     await page.mouse.move(centre, lineY); await page.mouse.down();
     await page.mouse.move(centre, lineY + 8, { steps: 3 }); await page.mouse.up();
     assert.ok(Number(await knob('Thres').getAttribute('aria-valuenow')) < threshold, `Dragging the threshold line lowers it: ${threshold} → ${await knob('Thres').getAttribute('aria-valuenow')} · ceil ${await knob('Ceil').getAttribute('aria-valuenow')} · y ${lineY - area.y}`);

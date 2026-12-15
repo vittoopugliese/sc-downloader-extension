@@ -29,7 +29,7 @@ const { chromium } = require("playwright");
     await host.locator(".record-start").click();
     await page.waitForFunction(() => document.querySelector("#scdl-tempo-control").shadowRoot
       .querySelector(".record-section").dataset.recording === "true");
-    assert.equal(await host.locator(".record-icon").evaluate(icon => icon.complete && icon.naturalWidth > 0), true);
+    assert.equal(await host.locator(".record-icon svg path").first().evaluate(path => path.getBoundingClientRect().width > 0), true);
     // Feed a real sampler through the extension's normal context/output route.
     await host.locator(".sampler-toggle").click();
     await host.locator('.drum-pad[data-drum-index="0"]').click();

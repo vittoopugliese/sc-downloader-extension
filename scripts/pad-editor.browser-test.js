@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 (async () => {
   const root = path.resolve(__dirname, '..');
   const context = await chromium.launchPersistentContext('', {
-    channel: 'chromium', headless: true,
+    channel: 'chromium', headless: true, locale: 'es-AR',
     args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`],
   });
   try {
@@ -109,7 +109,7 @@ const { chromium } = require('playwright');
     await page.mouse.move(1000, 100);
     const pinnedStart = await startMarker.getAttribute('aria-valuenow');
     const pinnedEnd = await end.getAttribute('aria-valuenow');
-    assert.match(await pad.getAttribute('data-scdl-tooltip'), /Right-click.*looper.*start\/end/);
+    assert.match(await pad.getAttribute('data-scdl-tooltip'), /Clic derecho.*inicio\/fin.*looper/);
     for (let index = 1; index < 8; index++) {
       const otherPad = host.locator('.drum-pad').nth(index);
       const plays = await page.evaluate(() => played.length);

@@ -237,11 +237,11 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('#artwork-fallback').isVisible(), true);
     assert.equal(await page.locator('#artwork').isVisible(), false);
     const localeChecks = [
-      ['en-US', 'en', 'Stem Extractor · Player Tools', 'Remove model', 'Separation'],
-      ['de-DE', 'de', 'Stem-Extraktor · Player Tools', 'Modell entfernen', 'Stem-Trennung'],
-      ['pt-BR', 'pt-BR', 'Separador de stems · Player Tools', 'Remover modelo', 'Separação'],
-      ['ru-RU', 'ru', 'Разделение на стемы · Player Tools', 'Удалить модель', 'Разделение'],
-      ['fr-FR', 'en', 'Stem Extractor · Player Tools', 'Remove model', 'Separation'],
+      ['en-US', 'en', 'SEIB · Stem Extractor', 'Remove model', 'Separation'],
+      ['de-DE', 'de', 'SEIB · Stem-Extraktor', 'Modell entfernen', 'Stem-Trennung'],
+      ['pt-BR', 'pt-BR', 'SEIB · Separador de stems', 'Remover modelo', 'Separação'],
+      ['ru-RU', 'ru', 'SEIB · Разделение на стемы', 'Удалить модель', 'Разделение'],
+      ['fr-FR', 'en', 'SEIB · Stem Extractor', 'Remove model', 'Separation'],
     ];
     for (const [browserLocale, documentLocale, localizedTitle, clearCache, separationLabel] of localeChecks) {
       const context = await browser.newContext({ locale: browserLocale, viewport: { width: 320, height: 844 } });

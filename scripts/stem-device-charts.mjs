@@ -23,7 +23,9 @@ function frame(context, { width, height }) {
   for (let y = 1; y < 4; y++) { const at = Math.round(height * y / 4) + .5; context.beginPath(); context.moveTo(0, at); context.lineTo(width, at); context.stroke(); }
 }
 function label(context, text, x, y, align = 'left', color = TEXT) {
-  context.font = '600 8px ui-monospace, monospace'; context.fillStyle = color; context.textAlign = align; context.fillText(text, x, y);
+  context.font = '600 10px ui-monospace, monospace'; context.textAlign = align;
+  context.strokeStyle = '#101719'; context.lineWidth = 3; context.strokeText(text, x, y);
+  context.fillStyle = color; context.fillText(text, x, y);
 }
 // Deterministic noise, so a reverb tail does not shimmer between frames.
 const noise = index => { const value = Math.sin(index * 127.1 + 311.7) * 43758.5453; return value - Math.floor(value); };
@@ -37,7 +39,7 @@ let responseContext = null;
 const responses = new Map();
 // The EQ's magnitude in dB at `frequencies`, from the same graph the audio uses.
 function eqResponse(eq, frequencies) {
-  const key = JSON.stringify(eq);
+  const key = JSON.stringify([frequencies.length, eq]);
   if (responses.has(key)) return responses.get(key);
   const equalizer = globalThis.SCParametricEQ;
   let values = new Float32Array(frequencies.length);
@@ -71,20 +73,23 @@ export const CHARTS = Object.freeze({
       if (!(params.eq?.bands || []).length) label(context, 'FLAT', width - 4, 10, 'right');
     },
   },
-  // The room's impulse: the dry hit, pre-delay, then a tail falling 60 dB over the decay.
+  // The room's impulse: the dry hit, pre-delay, then the room's decay envelope.
   // Size makes it denser, tone brighter; mix is the tail's height.
   reverb: {
     x: 'reverbDecay', y: 'reverbSize',
     hint: ['Impulse: drag ↔ decay, ↕ size', 'Impulso: arrastrá ↔ caída, ↕ tamaño'],
     draw(context, { width, height, params }) {
       frame(context, { width, height });
-      const seconds = 6, x = time => time / seconds * width, base = height - 3;
-      const tail = params.mix / 100, decay = params.reverbDecay, start = params.reverbPreDelay / 1000;
+      const fx = globalThis.SCTempoEffects, exponent = fx.reverbExponent(params.reverbRoom, params.reverbSize);
+      const tail = params.mix / 100 * fx.MAX_SEND.reverb, decay = params.reverbDecay, start = params.reverbPreDelay / 1000;
+      const seconds = Math.max(6, start + decay), x = time => time / seconds * width, base = height - 3;
       context.strokeStyle = '#e6e0f5'; context.lineWidth = 2; context.beginPath(); context.moveTo(1.5, base); context.lineTo(1.5, 4); context.stroke();
       const density = 1 + Math.round(params.reverbSize / 100 * 3), color = toneColor(params.reverbTone, '#5b4b8a', '#c4b5fd');
       context.strokeStyle = color; context.lineWidth = 1; context.beginPath();
       for (let column = Math.max(3, Math.round(x(start))); column < width; column++) {
-        const time = column / width * seconds, envelope = Math.exp(-6.9 * (time - start) / decay);
+        const time = column / width * seconds;
+        if (time >= start + decay) break;
+        const envelope = (1 - Math.max(0, time - start) / decay) ** exponent;
         for (let k = 0; k < density; k++) {
           // Square root: a level scale closer to hearing, so the tail stays visible.
           const size = Math.sqrt(envelope * tail) * (base - 4) * (.35 + .65 * noise(column * 4 + k));
@@ -92,10 +97,10 @@ export const CHARTS = Object.freeze({
         }
       }
       context.stroke();
-      // The decay time: where the tail is 60 dB down.
+      // End of the generated impulse.
       const end = Math.min(width - 1, x(start + decay));
       context.setLineDash([3, 3]); context.strokeStyle = '#a78bfa'; context.beginPath(); context.moveTo(end + .5, 0); context.lineTo(end + .5, height); context.stroke(); context.setLineDash([]);
-      label(context, `${decay.toFixed(1)} s`, Math.min(width - 4, end - 3), 10, 'right', '#c4b5fd');
+      label(context, `${decay.toFixed(1)} s`, width - 4, 10, 'right', '#c4b5fd');
       label(context, `SIZE ${Math.round(params.reverbSize)}%`, 6, 10);
     },
   },
@@ -108,7 +113,7 @@ export const CHARTS = Object.freeze({
       const seconds = 2.4, base = height - 3, time = params.delayTime / 1000, feedback = frozen ? .985 : params.delayFeedback / 100 * .82;
       const color = toneColor(params.delayTone, '#4c3f86', '#c4b5fd');
       context.fillStyle = '#e6e0f5'; context.fillRect(1, 4, 3, base - 4);
-      let level = params.mix / 100;
+      let level = params.mix / 100 * globalThis.SCTempoEffects.MAX_SEND.delay;
       for (let tap = 1; tap * time < seconds && level > .01; tap++) {
         const at = tap * time / seconds * width, size = Math.sqrt(level) * (base - 4);
         context.fillStyle = color; context.fillRect(Math.round(at) - 1, base - size, 3, size);
@@ -160,21 +165,21 @@ export const CHARTS = Object.freeze({
       label(context, `DEPTH ${Math.round(params.phaserDepth)}%`, width - 4, 10, 'right');
     },
   },
-  // Transfer curve: input level across, output up. Drive bends it; mix blends it with
-  // the straight line it starts from.
+  // Dry plus the parallel saturation send, before tone filtering and limiting.
   saturation: {
     x: 'mix', y: 'saturationDrive',
     hint: ['Curve: drag ↕ drive, ↔ mix', 'Curva: arrastrá ↕ drive, ↔ mezcla'],
     draw(context, { width, height, params }) {
       frame(context, { width, height });
-      const drive = 1 + params.saturationDrive / 100 * 8, mix = params.mix / 100, size = Math.min(width, height) / 2 - 4;
+      const fx = globalThis.SCTempoEffects, drive = fx.saturationAmount(params.saturationDrive);
+      const mix = params.mix / 100 * fx.MAX_SEND.saturation, size = Math.min(width, height) / 2 - 4;
       const centreX = width / 2, centreY = height / 2, scaleX = (width / 2 - 6);
       context.strokeStyle = AXIS; context.beginPath(); context.moveTo(6, centreY + size); context.lineTo(width - 6, centreY - size); context.stroke();
       const color = toneColor(params.saturationTone, '#b45309', '#ffd08a');
       context.strokeStyle = color; context.lineWidth = 2; context.beginPath();
       for (let x = 6; x <= width - 6; x++) {
         const input = (x - centreX) / scaleX, curve = Math.tanh(drive * input) / Math.tanh(drive);
-        context.lineTo(x, centreY - ((1 - mix) * input + mix * curve) * size);
+        context.lineTo(x, centreY - (input + mix * curve) / (1 + mix) * size);
       }
       context.stroke();
       label(context, `DRIVE ${Math.round(params.saturationDrive)}%`, 6, 10);
@@ -187,14 +192,14 @@ export const CHARTS = Object.freeze({
     hint: ['Steps: drag ↕ bits, ↔ downsample', 'Escalones: arrastrá ↕ bits, ↔ downsample'],
     draw(context, { width, height, params }) {
       frame(context, { width, height });
-      const middle = height / 2, size = height / 2 - 5, levels = 2 ** (params.bitDepth - 1), hold = 1 + Math.round(params.sampleRateReduction / 100 * 24);
+      const middle = height / 2, size = height / 2 - 5, levels = 2 ** (params.bitDepth - 1), hold = globalThis.SCTempoEffects.crusherHold(params.sampleRateReduction);
       const ideal = x => Math.sin(2 * Math.PI * x / width);
       context.strokeStyle = AXIS; context.lineWidth = 1; context.beginPath(); for (let x = 0; x <= width; x += 2) context.lineTo(x, middle - ideal(x) * size); context.stroke();
-      const mix = params.mix / 100;
+      const mix = params.mix / 100 * globalThis.SCTempoEffects.MAX_SEND.bitcrusher;
       context.strokeStyle = '#ffb347'; context.lineWidth = 1.5; context.beginPath();
       for (let x = 0; x <= width; x++) {
         const held = Math.floor(x / hold) * hold, crushed = Math.round(ideal(held) * levels) / levels;
-        context.lineTo(x, middle - ((1 - mix) * ideal(x) + mix * crushed) * size);
+        context.lineTo(x, middle - (ideal(x) + mix * crushed) / (1 + mix) * size);
       }
       context.stroke();
       label(context, `${params.bitDepth} BITS`, 6, 10);
@@ -214,7 +219,7 @@ export function mountDeviceChart(name, options) {
     (chart.x || chart.y ? t(' · Shift fine · double-click resets', ' · Shift fino · doble clic restablece') : '');
   wrap.append(canvas); host.append(wrap);
   const context = canvas.getContext('2d'), spec = key => specs.find(item => item.key === key);
-  let width = 0, height = 0, ratio = 1, drag = null, drawn = '';
+  let width = 0, height = 0, ratio = 1, drag = null, drawn = null, lastFrozen;
   canvas.style.cursor = chart.x && chart.y ? 'move' : chart.x ? 'ew-resize' : chart.y ? 'ns-resize' : 'pointer';
   function resize() {
     const nextRatio = Math.min(2, globalThis.devicePixelRatio || 1), nextWidth = Math.max(60, wrap.clientWidth), nextHeight = Math.max(30, wrap.clientHeight);
@@ -230,40 +235,47 @@ export function mountDeviceChart(name, options) {
     return Number((Math.round(clamp(value, item.min, item.max) / item.step) * item.step).toFixed(4));
   }
   canvas.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || drag || !event.isPrimary) return;
     event.preventDefault(); event.stopPropagation();
     if (!chart.x && !chart.y) { onOpen?.(); return; }
     canvas.setPointerCapture(event.pointerId);
-    drag = { x: event.clientX, y: event.clientY, start: { ...(settings() || {}) }, values: {} };
+    const box = canvas.getBoundingClientRect();
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, box, start: { ...settings() }, values: {} };
   });
   canvas.addEventListener('pointermove', event => {
-    if (!drag) return;
+    if (drag?.id !== event.pointerId) return;
     const fine = event.shiftKey ? .25 : 1;
-    for (const [axis, key, distance, size] of [['x', chart.x, event.clientX - drag.x, width], ['y', chart.y, drag.y - event.clientY, height]]) {
+    let changed = false;
+    for (const [key, distance, size] of [[chart.x, event.clientX - drag.x, drag.box.width], [chart.y, drag.y - event.clientY, drag.box.height * 1.5]]) {
       if (!key) continue;
-      const value = moved(key, drag.start[key], distance, size * (axis === 'y' ? 1.5 : 1), fine);
-      if (value !== (drag.values[key] ?? drag.start[key])) { drag.values[key] = value; onEdit(key, value, { live: true }); }
+      const value = moved(key, drag.start[key], distance, size, fine);
+      if (value !== (drag.values[key] ?? drag.start[key])) { drag.values[key] = value; changed = true; }
     }
+    if (changed) onEdit(drag.values, { live: true });
   });
-  const finish = () => {
-    if (!drag) return;
+  const finish = event => {
+    if (drag?.id !== event.pointerId) return;
     const { values } = drag; drag = null;
-    for (const [key, value] of Object.entries(values)) onEdit(key, value, {});
+    if (Object.keys(values).length) onEdit(values);
   };
   canvas.addEventListener('pointerup', finish);
+  canvas.addEventListener('pointercancel', finish);
   canvas.addEventListener('lostpointercapture', finish);
-  canvas.addEventListener('dblclick', () => { for (const key of [chart.x, chart.y].filter(Boolean)) onEdit(key, spec(key).default, {}); });
+  canvas.addEventListener('dblclick', () => {
+    const keys = [chart.x, chart.y].filter(Boolean);
+    if (keys.length) onEdit(Object.fromEntries(keys.map(key => [key, spec(key).default])));
+  });
   canvas.addEventListener('dragstart', event => event.preventDefault());
   return {
     element: wrap,
     tick() {
       if (!wrap.isConnected) return;
-      const params = settings() || {}, extra = state?.() || {}, key = JSON.stringify([params, extra]);
+      const params = settings(), frozen = state?.().frozen;
       // Still charts redraw only when their settings or size change.
-      if (!resize() && !chart.animated && key === drawn) return;
-      drawn = key;
+      if (!resize() && !chart.animated && params === drawn && frozen === lastFrozen) return;
+      drawn = params; lastFrozen = frozen;
       context.setTransform(ratio, 0, 0, ratio, 0, 0); context.textBaseline = 'alphabetic';
-      chart.draw(context, { width, height, params, time: performance.now() / 1000, ...extra });
+      chart.draw(context, { width, height, params, time: performance.now() / 1000, frozen });
     },
     dispose() { wrap.remove(); },
   };

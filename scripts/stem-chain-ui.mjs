@@ -52,6 +52,14 @@ export function mountChainEditor({ host, playlist, t, contextMenu, channelName, 
   host.append(strip);
 
   let key = null, shape = '', knobs = new Map(), charts = new Map(), dragging = null, frame = 0, visible = true;
+  // Paint each card once, then pause offscreen meters and LFO animation.
+  const offscreen = new WeakSet();
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) offscreen.delete(entry.target);
+      else offscreen.add(entry.target);
+    }
+  });
   const typeIcon = type => { const icon = globalThis.SCIcons.create(DEVICE_TYPES[type].icon); icon.classList.add('chain-type-icon'); return icon; };
   const MASTER = { name: 'Master', master: true };
   const track = () => key && (key === 'master' ? MASTER : playlist.track(key));
@@ -64,6 +72,16 @@ export function mountChainEditor({ host, playlist, t, contextMenu, channelName, 
     const next = chain(), device = next.find(item => item.id === id);
     if (!device) return;
     change(device); save(next, options);
+    // Live changes skip the full playlist render. Keep just this chart and
+    // its changed controls current, including both axes of a single gesture.
+    if (options?.live) showDevice(device);
+  }
+  function showDevice(device) {
+    const view = charts.get(device.id), controls = knobs.get(device.id);
+    DEVICE_TYPES[device.type].params.forEach(({ key }, index) => {
+      if (view?.params[key] !== device.params[key]) controls?.[index]?.show(device.params);
+    });
+    if (view) view.params = device.params;
   }
   function insert(type, at = chain().length) {
     const next = chain();
@@ -117,11 +135,12 @@ export function mountChainEditor({ host, playlist, t, contextMenu, channelName, 
       hint: t('drag vertically · Shift for fine adjustment · double-click resets', 'arrastrá en vertical · Shift para ajuste fino · doble clic restablece'),
       onInput: set({ live: true }), onCommit: set() });
     knob.wrap.classList.add('chain-knob');
-    // Effect controls can be automated like the FX window's (`fx.<key>` on this channel).
-    if (spec.fx && onAutomate) knob.dial.addEventListener('contextmenu', event => {
+    // The scheduler targets Mix on the first enabled instance of each effect.
+    if (spec.fx && item.key === 'mix' && onAutomate) knob.dial.addEventListener('contextmenu', event => {
       event.preventDefault(); event.stopPropagation();
+      const target = chain().find(entry => entry.on && entry.type === device.type);
       contextMenu(event, [{ label: t('Create automation clip', 'Crear clip de automatización'), icon: 'waveform',
-        action: () => onAutomate(key, device.type, item.key === 'mix' ? spec.fx : item.key, chain().find(entry => entry.id === id)?.params[item.key]) }]);
+        disabled: target?.id !== id, action: () => onAutomate(key, device.type, spec.fx, target.params.mix) }]);
     });
     return knob;
   }
@@ -212,7 +231,7 @@ export function mountChainEditor({ host, playlist, t, contextMenu, channelName, 
       view.display = mountDeviceChart(spec.chart, { host: body, t, specs: spec.params,
         read: () => meter?.(key, device.id) ?? null, settings: () => view.params,
         state: spec.actions ? () => ({ frozen: frozen?.(key, device.id) || false }) : null,
-        onEdit: (param, value, options) => editDevice(device.id, current => { current.params[param] = value; }, options),
+        onEdit: (values, options) => editDevice(device.id, current => Object.assign(current.params, values), options),
         onOpen: () => onEditEq?.(key, device.id) });
       if (view.display) charts.set(device.id, view);
     }
@@ -269,16 +288,13 @@ export function mountChainEditor({ host, playlist, t, contextMenu, channelName, 
     add.disabled = devices.length >= MAX_DEVICES; bypass.disabled = clear.disabled = !devices.length;
     bypass.setAttribute('aria-pressed', String(devices.length > 0 && !devices.some(device => device.on)));
     if (nextShape !== shape) {
+      observer.disconnect();
       shape = nextShape; knobs = new Map(); charts = new Map();
       const plus = element('button', 'chain-add-slot'); plus.type = 'button';
       plus.append(globalThis.SCIcons.create('add')); plus.dataset.scdlTooltip = t('Add device', 'Agregar dispositivo'); plus.setAttribute('aria-label', plus.dataset.scdlTooltip);
       plus.onclick = event => addMenu(event); plus.disabled = devices.length >= MAX_DEVICES;
       list.replaceChildren(...devices.map(card), ...(devices.length ? [] : [empty]), plus);
-    } else for (const device of devices) {
-      const spec = DEVICE_TYPES[device.type], controls = knobs.get(device.id) || [];
-      spec.params.forEach((item, index) => controls[index]?.show(device.params));
-      const view = charts.get(device.id); if (view) view.params = device.params;
-    }
+    } else devices.forEach(showDevice);
     watchMeters();
   }
   // Charts draw only while the chain is on screen.
@@ -286,7 +302,11 @@ export function mountChainEditor({ host, playlist, t, contextMenu, channelName, 
     cancelAnimationFrame(frame);
     if (strip.hidden || !visible || !charts.size) return;
     const tick = () => {
-      for (const view of charts.values()) view.display.tick();
+      for (const view of charts.values()) {
+        if (offscreen.has(view.display.element)) continue;
+        view.display.tick();
+        if (!view.observed) { observer.observe(view.display.element); view.observed = true; }
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -305,7 +325,7 @@ export function mountChainEditor({ host, playlist, t, contextMenu, channelName, 
     // The window holding the editor was shown or hidden.
     setVisible(value) { visible = value; watchMeters(); },
     channel: () => (strip.hidden ? null : key),
-    dispose() { cancelAnimationFrame(frame); strip.remove(); },
+    dispose() { cancelAnimationFrame(frame); observer.disconnect(); strip.remove(); },
   };
   return api;
 }

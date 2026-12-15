@@ -38,6 +38,7 @@ test('normalizeChain keeps order, clamps parameters and drops unknown or duplica
   const reverb = createDevice('reverb', { mix: 150, reverbRoom: 'nowhere' });
   const chain = normalizeChain([reverb, { id: 'x', type: 'future-device', params: {} }, limiter, { ...limiter }, null]);
   assert.deepEqual(chain.map(device => device.type), ['reverb', 'compressor']);
+  assert.deepEqual(normalizeChain([{ id: 'x', type: 'constructor' }]), []);
   assert.equal(chain[0].params.mix, 100);
   assert.equal(chain[0].params.reverbRoom, 'hall');
   assert.equal(chain[1].params.threshold, -60);
@@ -52,6 +53,10 @@ test('automation keys map to the first device of their type', () => {
   assert.equal(deviceForKey('gain'), null);
   const chain = [createDevice('delay', { mix: 20 }), createDevice('delay', { mix: 80 })];
   assert.equal(chainValue(chain, 'delay'), 20);
+  chain[0].on = false;
+  assert.equal(chainValue(chain, 'delay'), 80);
+  chain[1].on = false;
+  assert.equal(chainValue(chain, 'delay'), null);
   assert.equal(chainValue(chain, 'reverb'), null);
 });
 

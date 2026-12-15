@@ -24,7 +24,7 @@ const { chromium } = require('playwright');
         const waveformCollapsed = false, waveformRevision = 1, waveformSamples = [];
         const waveformSpectrum = spectrum, waveformDrawPreview = null;
         let waveformStaticKey = '';
-        const loopState = { durationMs: 3000, ...selection };
+        const editorState = () => ({ durationMs: 3000, ...selection }), padEditor = null;
         const visibleWaveformWindow = () => zoom || ({ startMs: 0, endMs: 3000 });
         const loopPercentInWindow = (time, range) => (time - range.startMs) / (range.endMs - range.startMs) * 100;
         ${draw}

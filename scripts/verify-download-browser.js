@@ -11,7 +11,7 @@ const { chromium } = require(process.env.SCDL_PLAYWRIGHT_PATH || "playwright");
   const downloads = path.join(profile, "downloads");
   await fs.mkdir(downloads);
   const context = await chromium.launchPersistentContext(profile, {
-    headless: true,
+    headless: true, locale: "en-US",
     ...(process.env.SCDL_CHROME_PATH
       ? { executablePath: process.env.SCDL_CHROME_PATH }
       : { channel: "chromium" }),

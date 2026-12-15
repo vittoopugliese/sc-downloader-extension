@@ -13,8 +13,8 @@ module.exports = async function verifyClipFades(page, ui) {
   assert.equal(await ui.locator('.pl-clip-settings, .pl-clip-details').count(), 0);
   assert.equal(await ui.locator('.pl-inspector .ui-knob', { hasText: 'Fade' }).count(), 0, 'Fades are edited on the clip, not with knobs');
   const options = ui.locator('.pl-clip-options');
-  assert.deepEqual(await options.locator('button').evaluateAll(nodes => nodes.map(node => node.classList.contains('pl-pitch-mode') ? 'stretch' : node.classList.contains('pl-normalize') ? 'normalize' : node.classList.contains('pl-follow-tempo') ? 'tempo' : '?')),
-    ['stretch', 'normalize', 'tempo']);
+  assert.deepEqual(await options.locator('button').evaluateAll(nodes => nodes.map(node => node.classList.contains('pl-pitch-mode') ? 'stretch' : node.classList.contains('pl-normalize') ? 'normalize' : node.classList.contains('pl-follow-tempo') ? 'tempo' : node.getAttribute('aria-label'))),
+    ['stretch', 'normalize', 'tempo', 'Mute clip', 'Reverse', 'Split at cursor', 'Duplicate', 'Remove from playlist']);
   // The fade tool sits between Slip and Slice.
   const order = await ui.locator('.pl-tools > button').evaluateAll(nodes => nodes.map(node => node.className));
   const index = name => order.findIndex(value => value.includes(name));

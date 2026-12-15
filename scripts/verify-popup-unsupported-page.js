@@ -43,7 +43,7 @@ const { chromium } = require(process.env.SCDL_PLAYWRIGHT_PATH || "playwright");
           assert.equal(await page.locator("#helpPanel").isVisible(), true);
           assert.equal(await page.locator("#helpBackBtn").isVisible(), false);
           assert.equal(await page.locator('#helpPanel [role="tab"], #helpPanel [role="tabpanel"]').count(), 0);
-          assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), 'https://soundcloud.com/');
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'openStemsBtn');
           assert.equal(await page.locator('.help-links a').count(), 2);
           assert.equal(await page.locator('.help-review-link').isVisible(), true);
           assert.equal(await page.locator('.help-credit').isVisible(), true);
@@ -67,7 +67,7 @@ const { chromium } = require(process.env.SCDL_PLAYWRIGHT_PATH || "playwright");
           await page.keyboard.press("Shift+Tab");
           assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), 'https://sctd.vpugliese.online');
           await page.keyboard.press("Tab");
-          assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), 'https://soundcloud.com/');
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'openStemsBtn');
         } else if (!onSoundCloud) {
           await page.waitForFunction(() => document.getElementById("errorOverlay").classList.contains("is-visible"));
           assert.equal(await page.locator("#helpPanel").isVisible(), false);

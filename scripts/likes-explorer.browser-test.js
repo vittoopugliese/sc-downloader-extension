@@ -203,7 +203,8 @@ const { chromium } = require('playwright');
         openSingleLine:open.scrollHeight<=open.clientHeight,
       };
     });
-    assert.deepEqual(footerLayout,{toolbarBelowTrack:true,detailButtons:['Reproducir','',''],detailOrder:['detail-media','status','detail-actions','record-slot'],oneLine:true,locateTitle:'Localizar en SoundCloud',locateIcon:true,openSingleLine:true});
+    assert.deepEqual(footerLayout,{toolbarBelowTrack:true,detailButtons:['Reproducir','','','',''],detailOrder:['detail-media','status','detail-actions','record-slot'],oneLine:true,locateTitle:'Localizar en SoundCloud',locateIcon:true,openSingleLine:true});
+    assert.equal(await page.locator('#scdl-likes-explorer .detail-actions .next-track, #scdl-likes-explorer .detail-actions .shuffle-toggle').count(), 2);
     const teleportButton=page.locator('#scdl-likes-explorer .locate-action');
     await page.mouse.move(0,0);
     await teleportButton.hover(); await page.waitForTimeout(400);
@@ -308,9 +309,13 @@ const { chromium } = require('playwright');
     console.log('Worker jobs: account change during fetch blocks commit; resume, sender/owner checks, Pro denial and Free deletion passed.');
     const popup=await context.newPage();await popup.setViewportSize({width:426,height:760});
     await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
-    await popup.locator('#likesHelpTab').click();
-    const entry=popup.locator('#likesHelp a[href="https://soundcloud.com/you/likes#scdl-explore"]');
-    await entry.waitFor();assert.equal(await entry.isVisible(),true);
-    console.log('Real extension popup exposes the Likes Explorer entry.');
+    // The free release hides product offers. Its help home links to SoundCloud,
+    // where the .launch button exercised above opens the explorer.
+    await popup.waitForFunction(() => !document.body.classList.contains('policy-pending'));
+    await popup.evaluate(() => openHelp());
+    const entry = popup.locator('#helpPanel a[href="https://soundcloud.com/"]');
+    assert.equal(await entry.isVisible(), true);
+    assert.equal(await popup.locator('#likesExplorerBtn').isVisible(), false);
+    console.log('Free popup links to SoundCloud without displaying product offers.');
   }finally{await context.close();fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -489,7 +489,10 @@ chainEditor = mountChainEditor({ host: chainHost, playlist, t: say, contextMenu,
     return song || !!audition;
   },
   frozen: (key, id) => runningChain(key)?.frozen(id) || playlist.deviceFrozen(key, id) || !!auditionBuses.get(key)?.chain.frozen(id),
-  onLive: key => applyAuditionChain(key) });
+  onLive(key) {
+    const bus = key === 'master' ? masterBus : auditionBuses.get(key)?.chain;
+    bus?.apply(playlist.trackChain(key), { live: true });
+  } });
 // Its target: Master, then every channel, like the EQ window's.
 fxTargetSelect = document.createElement('select');
 {

@@ -43,8 +43,9 @@
 /* Device charts (scripts/stem-device-charts.mjs): what the device does, dragged to edit.
    The limiter's is Fruity Limiter's display (scripts/stem-limiter-display.mjs). */
 .device-chart,.limiter-display{position:relative;min-width:200px;border:1px solid #26343a;border-radius:4px;overflow:hidden;background:#0d1214;box-shadow:inset 0 0 0 1px #000;touch-action:none}
-.device-chart{height:64px}
-.limiter-display{height:104px;min-width:300px;border-color:#4a565c}
+.device-chart{height:76px}
+.device-chart:hover,.limiter-display:hover,.device-chart:active,.limiter-display:active{border-color:var(--device-color)}
+.limiter-display{height:120px;min-width:300px;border-color:#4a565c}
 .device-chart canvas,.limiter-display canvas{position:absolute;inset:0;display:block}
 /* Titled sections, two per row, like Fruity Limiter's LOUDNESS and ENVELOPE. */
 .chain-controls.is-grouped{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:repeat(2,auto);gap:5px 0;justify-items:stretch}

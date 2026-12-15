@@ -131,8 +131,13 @@
     return Math.round(Math.max(0, Math.min(100, number)));
   }
 
+  // The editor draws the same static response as the renderers use.
+  const saturationAmount = drive => 1 + clampPercent(drive) / 100 * 49;
+  const crusherHold = reduction => Math.round(1 + clampPercent(reduction) / 100 * 63);
+  const reverbExponent = (room, size) => (REVERB_ROOMS[room] || REVERB_ROOMS.hall).decay * (1.3 - Number(size) / 100 * .6);
+
   function createSaturationCurve(drive) {
-    const amount = 1 + clampPercent(drive) / 100 * 49;
+    const amount = saturationAmount(drive);
     const curve = new Float32Array(2049);
     const denominator = Math.tanh(amount);
     for (let index = 0; index < curve.length; index += 1) {
@@ -159,7 +164,7 @@
       sampleRate: buffer.sampleRate,
     });
     const steps = Math.pow(2, clamp(bitDepth, 2, 16, DEFAULTS.bitDepth) - 1);
-    const hold = Math.max(1, Math.round(1 + clampPercent(reduction) / 100 * 63));
+    const hold = crusherHold(reduction);
     for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
       const input = buffer.getChannelData(channel);
       const output = result.getChannelData(channel);
@@ -173,20 +178,29 @@
   }
 
   function createImpulse(context, room, size, decaySeconds) {
-    const profile = REVERB_ROOMS[room] || REVERB_ROOMS.hall;
     const seconds = Number(decaySeconds);
     const length = Math.max(1, Math.floor(context.sampleRate * seconds));
     const buffer = context.createBuffer(2, length, context.sampleRate);
+    // Interpolate the smooth envelope over short blocks. At most 1/4096
+    // of the impulse per block, avoiding a pow() for every stereo sample.
+    const exponent = reverbExponent(room, size);
+    const block = Math.max(1, Math.floor(length / 4096));
     let seed = 0x51c0ffee;
     let energy = 0;
     for (let channel = 0; channel < 2; channel += 1) {
       const samples = buffer.getChannelData(channel);
-      for (let index = 0; index < length; index += 1) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        const noise = (seed / 0xffffffff) * 2 - 1;
-        const decay = Math.pow(1 - index / length, profile.decay * (1.3 - Number(size) / 100 * 0.6));
-        samples[index] = noise * decay * (channel === 0 ? 1 : 0.87);
-        energy += samples[index] * samples[index];
+      let next = 1;
+      for (let start = 0; start < length; start += block) {
+        const end = Math.min(length, start + block);
+        let decay = next;
+        next = Math.pow(1 - end / length, exponent);
+        const step = (next - decay) / (end - start);
+        for (let index = start; index < end; index++, decay += step) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          const noise = (seed / 0xffffffff) * 2 - 1;
+          samples[index] = noise * decay * (channel === 0 ? 1 : 0.87);
+          energy += samples[index] * samples[index];
+        }
       }
     }
     const scale = Math.sqrt(REVERB_IMPULSE_ENERGY / Math.max(energy, Number.EPSILON));
@@ -593,18 +607,23 @@
       } };
     }
 
-    function updateCharacter(targetGraph = graph) {
-      if (!targetGraph || !targetGraph.context) return;
+    function updateImpulse(targetGraph) {
       const contextForGraph = targetGraph.context;
       const impulseKey = `${contextForGraph.sampleRate}:${values.reverbRoom}:${values.reverbSize}:${values.reverbDecay}`;
       if (!targetGraph.reverb.buffer || targetGraph.impulseKey !== impulseKey) {
         targetGraph.reverb.buffer = createImpulse(contextForGraph, values.reverbRoom, values.reverbSize, values.reverbDecay);
         targetGraph.impulseKey = impulseKey;
       }
-      setParam(targetGraph.reverbPreDelay.delayTime, values.reverbPreDelay / 1000);
-      setParam(targetGraph.reverbTone.frequency, 600 + values.reverbTone / 100 * 15400);
-      setParam(targetGraph.delayTone.frequency, 500 + values.delayTone / 100 * 15500);
-      setParam(targetGraph.delay.delayTime, values.delayTime / 1000);
+    }
+
+    function updateCharacter(targetGraph = graph) {
+      if (!targetGraph?.context) return;
+      const contextForGraph = targetGraph.context;
+      if (targetGraph.connected.reverb) updateImpulse(targetGraph);
+      setParam(targetGraph.reverbPreDelay.delayTime, values.reverbPreDelay / 1000, contextForGraph);
+      setParam(targetGraph.reverbTone.frequency, 600 + values.reverbTone / 100 * 15400, contextForGraph);
+      setParam(targetGraph.delayTone.frequency, 500 + values.delayTone / 100 * 15500, contextForGraph);
+      setParam(targetGraph.delay.delayTime, values.delayTime / 1000, contextForGraph);
       setParam(targetGraph.feedback.gain, delayFrozen ? 0.985 : values.delayFeedback / 100 * 0.82, contextForGraph);
       setParam(targetGraph.delayInput.gain, delayFrozen ? 0 : 1, contextForGraph);
       setParam(targetGraph.flangerDelay.delayTime, 0.0035, contextForGraph);
@@ -703,6 +722,7 @@
       targetGraph.resetTimers[name] = setTimeout(() => {
         delete targetGraph.resetTimers[name];
         if (values[name] > 0) {
+          if (name === "reverb") updateImpulse(targetGraph);
           targetGraph.source.connect(effectNode);
           targetGraph.connected[name] = true;
         }
@@ -713,6 +733,7 @@
     function ensureEffectConnected(name) {
       if (!graph || !context || (values[name] === 0 && !automated.has(name)) || graph.connected[name]) return;
       if (graph.resetTimers[name] !== undefined) return;
+      if (name === "reverb") updateImpulse(graph);
       if (name === "bitcrusher") installBitcrusherWorklet(graph);
       graph.source.connect(graph[EFFECT_NODES[name]]);
       graph.connected[name] = true;
@@ -857,7 +878,7 @@
       return snapshot();
     }
 
-    function setCharacter(name, value) {
+    function assignCharacter(name, value) {
       if (!(name in DEFAULTS) || EFFECT_NAMES.includes(name) || ["schemaVersion", "preset"].includes(name)) throw new RangeError(`Unknown effect setting: ${name}`);
       if (name === "reverbRoom") values[name] = REVERB_ROOMS[value] ? value : DEFAULTS.reverbRoom;
       else if (name === "reverbDecay") values[name] = Math.round(Math.max(0.2, Math.min(12, Number(value) || DEFAULTS[name])) * 10) / 10;
@@ -865,9 +886,16 @@
       else if (name === "bitDepth") values[name] = clamp(value, 2, 16, DEFAULTS[name]);
       else values[name] = clamp(value, name === "delayTime" ? 60 : 0, name === "delayTime" ? 800 : name === "reverbPreDelay" ? 200 : 100, DEFAULTS[name]);
       values.preset = "custom";
+    }
+
+    // Both axes of a chart land together, with at most one impulse rebuild.
+    function setCharacters(settings) {
+      for (const [name, value] of Object.entries(settings)) assignCharacter(name, value);
       updateCharacter();
       return snapshot();
     }
+
+    function setCharacter(name, value) { return setCharacters({ [name]: value }); }
 
     function applyPreset(name) {
       const preset = PRESETS[name];
@@ -995,9 +1023,10 @@
       graphReferences.clear(); graph = null; context = null;
     }
 
-    return Object.freeze({ applyPreset, applyToActive, discover, dispose, isDelayFrozen, reset, set, setBypassed, setCharacter, setDelayFreeze, snapshot, schedule, cancelAutomation,
+    return Object.freeze({ applyPreset, applyToActive, discover, dispose, isDelayFrozen, reset, set, setBypassed, setCharacter, setCharacters, setDelayFreeze, snapshot, schedule, cancelAutomation,
       setEqualizer, setEqualizerAllowed, analyseEqualizer, getPlaybackContext, observeOutput });
   }
 
-  globalThis.SCTempoEffects = Object.freeze({ create, renderSample, clampPercent, DEFAULTS, EFFECT_NAMES, PRESETS, REVERB_ROOMS });
+  globalThis.SCTempoEffects = Object.freeze({ create, renderSample, clampPercent, DEFAULTS, EFFECT_NAMES, PRESETS, REVERB_ROOMS,
+    MAX_SEND, saturationAmount, crusherHold, reverbExponent });
 })();

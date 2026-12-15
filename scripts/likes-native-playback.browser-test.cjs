@@ -66,7 +66,7 @@ const { chromium } = require('playwright');
         },
       }};
     });
-    for (const file of ['likes-explorer-i18n.js','soundcloud-likes-locator.js','likes-player.js','soundcloud-playback.js','likes-explorer.js']) {
+    for (const file of ['icons.js','likes-explorer-i18n.js','soundcloud-likes-locator.js','likes-player.js','soundcloud-playback.js','likes-explorer.js']) {
       await page.addScriptTag({ path: path.join(__dirname,file) });
     }
     await page.evaluate(() => {
@@ -98,7 +98,7 @@ const { chromium } = require('playwright');
     // Preview remains the same frame, paused, after transfer to a different track.
     await ui('.detail-play').click(); await previewState('playing');
     const frame = page.frames().find(frame=>frame.url().startsWith('https://w.soundcloud.com/player/'));
-    const frameNode = await ui('iframe').elementHandle();
+    const frameNode = await ui('.player-slot:not(.is-preload) iframe').elementHandle();
     await transfer('2'); await nativeState('playing');
     assert.equal(page.url(),'https://soundcloud.com/artist/track-2');
     assert.equal(await frameNode.evaluate(n=>n.isConnected),true);
@@ -147,11 +147,11 @@ const { chromium } = require('playwright');
     await transfer('1'); await nativeState('playing');
     for (const width of [390,760,1024]) {
       await page.setViewportSize({width,height:850}); await page.waitForTimeout(180);
-      for (const selector of ['.detail','.native-play','.detail-actions','iframe','.native-status']) {
+      for (const selector of ['.detail','.native-play','.detail-actions','.player-slot:not(.is-preload) iframe','.native-status']) {
         const box = await ui(selector).boundingBox();
         assert.ok(box && box.x>=0 && box.x+box.width<=width,`${selector} fits ${width}px`);
       }
-      assert.equal((await ui('iframe').boundingBox()).height,80);
+      assert.equal((await ui('.player-slot:not(.is-preload) iframe').boundingBox()).height,68);
       await page.screenshot({path:`test-results/likes-native-${width}.png`});
     }
 

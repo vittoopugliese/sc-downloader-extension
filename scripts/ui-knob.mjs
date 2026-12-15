@@ -24,18 +24,21 @@ export function createKnob({ label, min, max, step, coarse, value, reset, format
   }
   const finish = (next, previous) => { if (next !== previous) onCommit(next, previous); };
   dial.onpointerdown = event => {
-    if (event.button !== 0 || dial.disabled) return;
+    if (event.button !== 0 || dial.disabled || drag || !event.isPrimary) return;
     event.preventDefault(); event.stopPropagation(); dial.setPointerCapture(event.pointerId); dial.focus({ preventScroll: true });
     drag = { id: event.pointerId, y: event.clientY, unit: unit(current), start: current };
   };
   dial.onpointermove = event => {
     if (drag?.id !== event.pointerId) return;
     const next = fromUnit(drag.unit + (drag.y - event.clientY) / (event.shiftKey ? 1200 : 150));
-    if (next !== current) { show(next); onInput?.(next); }
+    if (next !== current) { drag.moved = true; show(next); onInput?.(next); }
   };
-  dial.onpointerup = dial.onpointercancel = event => {
+  dial.onpointerup = dial.onpointercancel = dial.onlostpointercapture = event => {
     if (drag?.id !== event.pointerId) return;
-    const start = drag.start; drag = null; finish(current, start);
+    const { start, moved } = drag; drag = null;
+    // Close live edits even when a drag ends exactly where it started.
+    if (moved && onInput) onCommit(current, start);
+    else finish(current, start);
   };
   dial.ondblclick = () => { const previous = current; show(reset); finish(reset, previous); };
   dial.onkeydown = event => {

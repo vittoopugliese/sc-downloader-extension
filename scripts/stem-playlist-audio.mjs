@@ -306,6 +306,7 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
       bus.gain.gain.setTargetAtTime(trackAudible(state, track) ? track.gain : 0, context.currentTime, .005);
       bus.chain.apply(track.chain);
     }
+    masterEffects?.()?.apply?.(state.masterChain);
     routePitch(state);
     const ids = new Set(state.tracks.filter(track => track.kind !== 'automation').map(track => track.id));
     for (const [id, meters] of sampleMeters) {
@@ -372,6 +373,7 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
   function refreshMix(state) {
     clearAutomation(state); mixTracks(state);
     if (!session) return;
+    session.state.masterChain = structuredClone(state.masterChain);
     session.state.tracks = structuredClone(state.tracks); session.state.automation = structuredClone(state.automation || []);
     scheduleMix(session, Math.max(0, (context.currentTime - session.ctxStart) * session.rate), session.horizon);
   }
@@ -533,6 +535,16 @@ export function createPlaylistEngine({ context, output, cache, assets, onEnded, 
     playing: () => !!session,
     // Mixer state (faders, mute/solo, track EQ) applies while stopped too.
     mix: refreshMix,
+    previewChain(id, chain) {
+      // The host applies the master and audition inserts via onLive.
+      if (id !== 'master') trackBus(id).chain.apply(chain, { live: true });
+      if (!session) return;
+      if (id === 'master') session.state.masterChain = chain;
+      else {
+        const track = session.state.tracks.find(track => track.id === id);
+        if (track) track.chain = chain;
+      }
+    },
     // Where a track's instruments play into, and the EQ graph whose spectrum the editor shows.
     trackInput: id => trackBus(id).input,
     trackGraph: (id, device = null) => tracks.get(id)?.chain.eqGraph(device) || null,

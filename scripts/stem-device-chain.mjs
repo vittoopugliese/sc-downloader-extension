@@ -156,22 +156,42 @@ export const DEVICE_TYPES = Object.freeze({
       const makeup = context.createGain(), limiter = context.createDynamicsCompressor(), unlimit = context.createGain(), clip = context.createWaveShaper(), output = context.createGain();
       drive.oversample = '2x'; clip.oversample = '4x';
       // Level taps for the display: after the input trim, and at the output.
-      const taps = [context.createAnalyser(), context.createAnalyser()], samples = new Float32Array(512);
-      for (const tap of taps) tap.fftSize = 512;
-      input.connect(taps[0]); output.connect(taps[1]);
-      const peak = tap => { tap.getFloatTimeDomainData(samples); let max = 0; for (const value of samples) max = Math.max(max, Math.abs(value)); return max > 1e-5 ? 20 * Math.log10(max) : -100; };
+      // Read each channel separately so an out-of-phase pair cannot cancel in
+      // AnalyserNode's mono downmix. Taps never enter the audible path.
+      const taps = [], samples = new Float32Array(512);
+      function meterTap(node) {
+        const splitter = context.createChannelSplitter(2);
+        node.connect(splitter); taps.push(splitter);
+        const channels = [0, 1].map(index => {
+          const analyser = context.createAnalyser(); analyser.fftSize = samples.length;
+          splitter.connect(analyser, index); taps.push(analyser);
+          return analyser;
+        });
+        return () => {
+          let max = 0;
+          for (const analyser of channels) {
+            analyser.getFloatTimeDomainData(samples);
+            for (let i = 0; i < samples.length; i++) max = Math.max(max, Math.abs(samples[i]));
+          }
+          return max > 1e-5 ? dbOf(max) : -100;
+        };
+      }
+      const inputPeak = meterTap(input), outputPeak = meterTap(output);
       input.connect(drive); drive.connect(compressor); compressor.connect(makeup); makeup.connect(limiter); limiter.connect(unlimit); unlimit.connect(clip); clip.connect(output);
+      const targets = new Map();
       const set = (param, value, immediate) => {
+        if (targets.get(param) === value) return;
+        targets.set(param, value);
         param.cancelScheduledValues(context.currentTime);
-        if (immediate) param.value = value; else param.setTargetAtTime(value, context.currentTime, .012);
+        if (immediate) param.value = value; else param.setTargetAtTime(value, context.currentTime, .003);
       };
-      let first = true;
+      let previous = null;
       return {
         input, output,
         apply(params) {
-          const immediate = first; first = false;
+          const immediate = previous === null;
           set(input.gain, dbToGain(params.input), immediate);
-          drive.curve = params.drive > 0 ? driveCurve(params.drive) : null;
+          if (previous?.drive !== params.drive) drive.curve = params.drive > 0 ? driveCurve(params.drive) : null;
           set(compressor.threshold, params.threshold, immediate);
           set(compressor.ratio, params.ratio, immediate);
           set(compressor.knee, params.knee, immediate);
@@ -185,11 +205,12 @@ export const DEVICE_TYPES = Object.freeze({
           set(limiter.ratio, params.limit ? 20 : 1, immediate);
           limiter.knee.value = 0; limiter.attack.value = .001; limiter.release.value = .05;
           set(unlimit.gain, params.limit ? autoMakeupCompensation(params.ceiling, 0, 20) : 1, immediate);
-          clip.curve = params.limit ? clipCurve(params.ceiling) : null;
+          if (previous?.limit !== params.limit || previous?.ceiling !== params.ceiling) clip.curve = params.limit ? clipCurve(params.ceiling) : null;
           set(output.gain, dbToGain(params.output), immediate);
+          previous = params;
         },
         // Total gain reduction (≤ 0) and peak levels, in dB.
-        meter: () => ({ reduction: (compressor.reduction || 0) + (limiter.reduction || 0), input: peak(taps[0]), output: peak(taps[1]) }),
+        meter: () => ({ reduction: (compressor.reduction || 0) + (limiter.reduction || 0), input: inputPeak(), output: outputPeak() }),
         dispose() { for (const node of [input, drive, compressor, makeup, limiter, unlimit, clip, output, ...taps]) node.disconnect(); },
       };
     },
@@ -237,7 +258,7 @@ function normalizeParams(type, saved) {
 }
 
 export function createDevice(type, params = null) {
-  if (!DEVICE_TYPES[type]) throw new RangeError(`Unknown device: ${type}`);
+  if (!Object.hasOwn(DEVICE_TYPES, type)) throw new RangeError(`Unknown device: ${type}`);
   return { id: crypto.randomUUID(), type, on: true, params: normalizeParams(type, params) };
 }
 
@@ -245,7 +266,7 @@ export function createDevice(type, params = null) {
 export function normalizeChain(chain) {
   if (!Array.isArray(chain)) return [];
   const ids = new Set();
-  return chain.filter(device => device && DEVICE_TYPES[device.type] && typeof device.id === 'string' && !ids.has(device.id) && ids.add(device.id))
+  return chain.filter(device => device && typeof device.type === 'string' && Object.hasOwn(DEVICE_TYPES, device.type) && typeof device.id === 'string' && !ids.has(device.id) && ids.add(device.id))
     .slice(0, MAX_DEVICES)
     .map(device => ({ id: device.id, type: device.type, on: device.on !== false, params: normalizeParams(device.type, device.params) }));
 }
@@ -262,7 +283,7 @@ export function deviceForKey(key) {
 // Automation `fx.<key>` on a channel drives the first device of that type in its chain.
 export function chainValue(chain, key) {
   const target = deviceForKey(key);
-  const device = target && normalizeChain(chain).find(item => item.type === target.type);
+  const device = target && normalizeChain(chain).find(item => item.on && item.type === target.type);
   return device ? device.params[target.param] : null;
 }
 
@@ -308,9 +329,28 @@ export function createDeviceChain({ context, output }) {
   }
   function drop(id) {
     const entry = nodes.get(id);
+    clearTimeout(entry.timer);
     entry.post.disconnect(); entry.node.dispose(); nodes.delete(id);
   }
-  function apply(chain) {
+  function update(entry, params, live) {
+    const settings = JSON.stringify(params);
+    // Assigning a long impulse to a ConvolverNode can take several frames.
+    // Sample live room changes at a bounded rate. Commit, undo and disposal
+    // always supersede the pending preview.
+    if (live && entry.type === 'reverb' && entry.applied && params.mix > 0 &&
+        (params.reverbSize !== entry.applied.reverbSize || params.reverbDecay !== entry.applied.reverbDecay)) {
+      entry.pending = params;
+      entry.timer ??= setTimeout(() => update(entry, entry.pending, false), 50);
+      return;
+    }
+    clearTimeout(entry.timer);
+    entry.timer = entry.pending = null;
+    if (entry.settings === settings) return;
+    entry.node.apply(params);
+    entry.applied = params;
+    entry.settings = settings;
+  }
+  function apply(chain, { live = false } = {}) {
     current = normalizeChain(chain);
     const wanted = new Map(current.map(device => [device.id, device]));
     for (const [id, entry] of nodes) if (wanted.get(id)?.type !== entry.type) drop(id);
@@ -320,9 +360,16 @@ export function createDeviceChain({ context, output }) {
       node.output.connect(post);
       nodes.set(device.id, { type: device.type, node, post });
     }
-    const key = current.filter(device => device.on).map(device => device.id).join('|');
+    const key = JSON.stringify(current.filter(device => device.on).map(device => [device.id, device.type]));
     if (key !== order) { order = key; wire(); }
-    for (const device of current) if (device.on) nodes.get(device.id).node.apply(device.params);
+    for (const device of current) {
+      const entry = nodes.get(device.id);
+      if (device.on) update(entry, device.params, live);
+      else if (entry?.timer != null) {
+        clearTimeout(entry.timer);
+        entry.timer = entry.pending = null;
+      }
+    }
   }
   const firstOf = type => current.find(device => device.on && device.type === type);
   return {
@@ -335,7 +382,7 @@ export function createDeviceChain({ context, output }) {
     cancelAutomation(at = context.currentTime) { for (const entry of nodes.values()) entry.node.cancel?.(at); },
     // The EQ graph for the editor's spectrum: a given device, else the first EQ.
     eqGraph: (id = null) => nodes.get(id || firstOf('eq')?.id)?.node.graph || null,
-    meter: id => nodes.get(id)?.node.meter?.() ?? null,
+    meter: id => current.some(device => device.on && device.id === id) ? nodes.get(id)?.node.meter?.() ?? null : null,
     // A device's momentary action (Echo's freeze); false when the device is not running.
     action(id, key, on) { const node = nodes.get(id)?.node; if (!node?.actions?.[key]) return false; node.actions[key](on); return true; },
     frozen: id => nodes.get(id)?.node.frozen?.() || false,

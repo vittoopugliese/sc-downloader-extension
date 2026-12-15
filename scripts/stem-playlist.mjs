@@ -1700,7 +1700,17 @@ export function mountPlaylist({ container, windows = [], windowHome = null, tool
       const next = normalizeChain(chain);
       if (!live && !liveBefore && JSON.stringify(normalizeChain(owner.get())) === JSON.stringify(next)) return false;
       const id = owner.track?.id ?? 'master', apply = current => chainOwner(current, id).set(next);
-      if (live) { edit(apply, { live: true }); return true; }
+      if (live) {
+        // Parameter drags never change clip timing, pitch routing or other buses.
+        liveBefore ||= copy();
+        owner.set(next);
+        engine?.previewChain(id, next);
+        return true;
+      }
+      if (liveBefore && JSON.stringify(chainOwner(liveBefore, id)?.get()) === JSON.stringify(next)) {
+        liveBefore = null;
+        return false;
+      }
       return edit(apply);
     },
     // The EQ of one EQ device, applied at once like a dragged control; onChange saves it.

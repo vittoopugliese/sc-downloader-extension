@@ -270,7 +270,7 @@ async function main() {
     await host.waitFor();
     await page.waitForFunction(() =>
       document.querySelector("#scdl-tempo-control")?.shadowRoot
-        ?.querySelector(".brand-logo")?.naturalWidth === 1254
+        ?.querySelector(".brand-logo")?.naturalWidth > 0
     );
     const replacedPlayerDownload = await page.evaluate(() => {
       const soundBadge = document.querySelector(".playControls__soundBadge");

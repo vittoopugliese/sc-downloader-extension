@@ -9,8 +9,7 @@ const { chromium } = require('playwright');
 async function closeExtract(page) { await page.locator('#extract-dialog[open]').waitFor(); await page.keyboard.press('Escape'); await page.locator('#extract-dialog').waitFor({ state: 'hidden' }); }
 async function reopenExtract(page) {
   const title = page.locator('.pl-grid-row:has([data-stem="original"]) .pl-clip-title').first();
-  await title.scrollIntoViewIfNeeded(); const box = await title.boundingBox();
-  await page.mouse.click(box.x + Math.min(box.width - 10, 240), box.y + 5, { button: 'right' });
+  await title.locator('..').dispatchEvent('contextmenu', { button: 2 });
   await page.locator('.pl-menu-item', { hasText: /Extract stems|Separar stems/ }).click();
   await page.locator('#extract-dialog[open]').waitFor();
 }
